@@ -1,0 +1,14 @@
+# Day 3 native compilation spike: conditional branching (`icmp sgt`, `br i1`, `phi`)
+name = day3_branching
+expected_exit = 36
+expected_stdout =
+expected_stderr =
+expect_compile_error = false
+features = codegen, functions, branching, elf64
+timeout_ms = 5000
+opt_level = both
+oracle = none
+--- source ---
+; Day 3 LLVM spike experiment:
+; njc_spike_choose(x) = if x > 10 { x + 5 } else { 20 - x }
+; main() = njc_spike_choose(15) + njc_spike_choose(4) = 20 + 16 = 36

@@ -1,0 +1,13 @@
+# Day 3 native compilation spike: exit-42 main (`add i32 20, 22`)
+name = day3_exit_42
+expected_exit = 42
+expected_stdout =
+expected_stderr =
+expect_compile_error = false
+features = codegen, elf64, sysv-amd64
+timeout_ms = 5000
+opt_level = both
+oracle = none
+--- source ---
+; Day 3 LLVM spike experiment:
+; define i32 @main() { entry: %result = add i32 20, 22; ret i32 %result }
