@@ -16,6 +16,9 @@
     `cargo fmt --check`, `cargo clippy -D warnings` pass locally.
   - Toolchain compatibility tests pass for Oxc 0.160.0 and Inkwell 0.11.0 /
     LLVM 23.1.5. See ADR-0001 and `docs/research/week-01/toolchain-compat.md`.
+- Project rebrand to **NativeJS** (`njc` — Native JavaScript Compiler): updated
+  documentation, charter, binary name, and workspace crate prefix from `jsc` to
+  `njc`.
 
 ## Blockers
 
@@ -23,7 +26,6 @@
 
 ## Deferred / open decisions
 
-- Final project and binary name (`jsc` is a placeholder).
 - Project license.
 - Node.js oracle version, ECMAScript edition, Test262 revision.
 - Branch-coverage strategy (nightly required).

@@ -1,4 +1,4 @@
-# GOAL.md --- Experimental Native JavaScript Compiler
+# GOAL.md --- NativeJS (`njc`) — Native JavaScript Compiler
 
 > Status: Proposed engineering charter \| Horizon: 24 weeks \| Target: experimental v0.1
 
@@ -161,17 +161,17 @@ Start with LLVM optimization and a small set of proven language-level passes: co
 Proposed commands:
 
 ``` sh
-jsc build main.js -o main
-jsc build main.js --release -o main
-jsc run main.js
-jsc check main.js
-jsc build main.js --emit ir
-jsc build main.js --emit llvm-ir
-jsc build main.js --emit obj
-jsc --version
+njc build main.js -o main
+njc build main.js --release -o main
+njc run main.js
+njc check main.js
+njc build main.js --emit ir
+njc build main.js --emit llvm-ir
+njc build main.js --emit obj
+njc --version
 ```
 
-`jsc` is a placeholder name and may conflict with JavaScriptCore tooling. Choose a distinct project and binary name before distribution. `check` validates syntax and supported features without linking. `run` compiles and launches the resulting executable, not an interpreter. Specify output paths, optimization levels, exit statuses, and temporary file cleanup. Diagnostics include source path, line/column, span, stable error code, and explanation. Distinguish syntax errors, unsupported features, link failures, internal compiler errors, and runtime exceptions. Never silently ignore unsupported AST nodes.
+`njc` (Native JavaScript Compiler) is the chosen CLI binary and shorthand name for NativeJS, avoiding conflicts with JavaScriptCore's `jsc` tooling. `check` validates syntax and supported features without linking. `run` compiles and launches the resulting executable, not an interpreter. Specify output paths, optimization levels, exit statuses, and temporary file cleanup. Diagnostics include source path, line/column, span, stable error code, and explanation. Distinguish syntax errors, unsupported features, link failures, internal compiler errors, and runtime exceptions. Never silently ignore unsupported AST nodes.
 
 ## 11. Verification strategy
 

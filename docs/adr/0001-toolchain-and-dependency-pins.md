@@ -44,7 +44,7 @@ done by the dependency owner, and re-run the toolchain compatibility tests.
 
 ## Consequences
 
-- The `jsc` compiler binary will link `libLLVM.so.23.1` dynamically once
+- The `njc` compiler binary will link `libLLVM.so.23.1` dynamically once
   `codegen` is a real dependency. **Generated executables never link LLVM.**
 - Building requires LLVM 23.1 development files with `llvm-config` on `PATH`.
   CI must install LLVM 23 (e.g. apt.llvm.org on Ubuntu).

@@ -37,7 +37,7 @@ command output.
 - Oxc 0.160 API: `Parser::new(&allocator, src, SourceType::cjs()).parse()`
   returns `ParserReturn { program, diagnostics, .. }` (no `errors` field).
 - `ldd` on the codegen compat test binary: `libLLVM.so.23.1 => /usr/lib/libLLVM.so.23.1`.
-- `ldd target/debug/jsc`: no LLVM (cli does not depend on codegen yet).
+- `ldd target/debug/jsc`: no LLVM (cli does not depend on codegen yet). *(Note: the compiler binary was subsequently rebranded from `jsc` to `njc`.)*
 
 ## Unresolved
 

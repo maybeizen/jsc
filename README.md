@@ -1,11 +1,11 @@
-# jsc — Experimental Native JavaScript Compiler
+# NativeJS (`njc`) — Native JavaScript Compiler
 
-An experimental ahead-of-time compiler from a documented subset of strict-mode
-JavaScript to native Linux x86-64 executables. See [GOAL.md](GOAL.md) for the
-project charter and [docs/progress.md](docs/progress.md) for current status.
+**NativeJS** (`njc`) is an experimental ahead-of-time compiler from a documented
+subset of strict-mode JavaScript to native Linux x86-64 executables. See
+[GOAL.md](GOAL.md) for the project charter and [docs/progress.md](docs/progress.md)
+for current status.
 
 > **Status:** day-1 scaffold. No compiler functionality exists yet.
-> `jsc` is a placeholder name (it conflicts with JavaScriptCore tooling).
 
 ## Prerequisites
 
