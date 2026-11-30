@@ -426,6 +426,10 @@ version = "0.0.0"
 [[package]]
 name = "njc-test-harness"
 version = "0.0.0"
+dependencies = [
+ "inkwell",
+ "njc-codegen",
+]
 
 [[package]]
 name = "nonmax"

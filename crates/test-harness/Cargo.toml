@@ -7,6 +7,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+njc-codegen = { path = "../codegen" }
+
+[dev-dependencies]
+inkwell.workspace = true
 
 [lints]
 workspace = true
