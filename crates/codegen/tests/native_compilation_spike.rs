@@ -2,8 +2,8 @@
 //!
 //! Exercises the `njc_codegen` public API across Debug (`OptimizationLevel::None`)
 //! and Release (`default<O2>`) profiles, verifying:
-//! 1. Initial exit-42 program (`add i32 20, 22`) with `file`, `readelf`, `nm`,
-//!    `objdump`, `ldd`, and clean-environment (`env_clear`) execution.
+//! 1. Initial exit-42 program (`add i32 20, 22`) with `file`, `readelf` (`-h`,
+//!    `-d`), `nm`, `objdump`, and clean-environment (`env_clear`) execution.
 //! 2. Integer arithmetic (`add`, `sub`, `mul`, `sdiv`, `srem`) equivalence across
 //!    Debug and Release.
 //! 3. Helper function definition & invocation (`External` linkage + `noinline`)
@@ -84,6 +84,20 @@ fn has_defined_text_symbol(nm_output: &str, symbol: &str) -> bool {
         let name = parts.next();
         kind == Some("T") && name == Some(symbol)
     })
+}
+
+fn parse_dt_needed(readelf_d_output: &str) -> Vec<&str> {
+    readelf_d_output
+        .lines()
+        .filter_map(|line| {
+            if !line.contains("(NEEDED)") {
+                return None;
+            }
+            let start = line.find('[')? + 1;
+            let end = line[start..].find(']')? + start;
+            Some(&line[start..end])
+        })
+        .collect()
 }
 
 fn add_noinline(context: &Context, func: FunctionValue<'_>) {
@@ -177,22 +191,29 @@ fn assert_elf_object_and_executable(obj_path: &Path, exe_path: &Path, expected_s
         );
     }
 
-    // 5. `ldd` confirms zero LLVM or JavaScript engine dynamic dependencies.
-    let ldd_output = run_tool("ldd", &[exe_str]);
-    let ldd_lower = ldd_output.to_ascii_lowercase();
-    for forbidden in [
-        "llvm",
-        "node",
-        "v8",
-        "javascriptcore",
-        "quickjs",
-        "spidermonkey",
-        "mozjs",
-    ] {
-        assert!(
-            !ldd_lower.contains(forbidden),
-            "unexpected `{forbidden}` dependency in `ldd` output:\n{ldd_output}"
-        );
+    // 5. Static `readelf -d` (DT_NEEDED) confirms zero LLVM or JavaScript engine dynamic dependencies.
+    let dynamic_output = run_tool("readelf", &["-d", exe_str]);
+    let needed_libs = parse_dt_needed(&dynamic_output);
+    assert!(
+        !needed_libs.is_empty(),
+        "expected at least one DT_NEEDED shared library in `readelf -d` output:\n{dynamic_output}"
+    );
+    for soname in needed_libs {
+        let soname_lower = soname.to_ascii_lowercase();
+        for forbidden in [
+            "llvm",
+            "node",
+            "v8",
+            "javascriptcore",
+            "quickjs",
+            "spidermonkey",
+            "mozjs",
+        ] {
+            assert!(
+                !soname_lower.contains(forbidden),
+                "unexpected `{forbidden}` DT_NEEDED dependency `{soname}` in `readelf -d` output:\n{dynamic_output}"
+            );
+        }
     }
 }
 
@@ -607,10 +628,20 @@ fn linker_failure_paths_and_stale_output_removal() {
     let bad_obj_path = temp_dir.path().join("corrupt.o");
     fs::write(&bad_obj_path, b"not-a-valid-elf-object").expect("write corrupt object");
 
-    // 1. EmptyObjectList.
+    // 1. EmptyObjectList + stale-output removal.
+    fs::write(&exe_path, b"stale-before-empty-obj").expect("seed stale output before empty list");
+    assert!(
+        exe_path.exists(),
+        "stale binary must exist before EmptyObjectList"
+    );
     let empty_cfg = LinkConfig::with_clang(Vec::new(), exe_path.clone());
     let empty_err = link_executable(&empty_cfg).expect_err("empty object list must fail");
     assert!(matches!(empty_err, CodegenError::EmptyObjectList));
+    assert!(
+        !exe_path.exists(),
+        "EmptyObjectList must remove stale output binary at {}",
+        exe_path.display()
+    );
 
     // 2. InvalidOutputPath: empty path and existing directory.
     let empty_out_cfg = LinkConfig::with_clang(vec![bad_obj_path.clone()], PathBuf::new());
@@ -628,7 +659,12 @@ fn linker_failure_paths_and_stale_output_removal() {
         CodegenError::InvalidOutputPath { .. }
     ));
 
-    // 3. LinkerSpawn: nonexistent linker binary.
+    // 3. LinkerSpawn: nonexistent linker binary + stale-output removal.
+    fs::write(&exe_path, b"stale-before-spawn-fail").expect("seed stale output before spawn fail");
+    assert!(
+        exe_path.exists(),
+        "stale binary must exist before LinkerSpawn"
+    );
     let spawn_cfg = LinkConfig {
         linker: PathBuf::from("njc-nonexistent-linker-xyz"),
         object_paths: vec![bad_obj_path.clone()],
@@ -640,6 +676,11 @@ fn linker_failure_paths_and_stale_output_removal() {
         CodegenError::LinkerSpawn { ref linker, .. }
             if linker == Path::new("njc-nonexistent-linker-xyz")
     ));
+    assert!(
+        !exe_path.exists(),
+        "LinkerSpawn failure must remove stale output binary at {}",
+        exe_path.display()
+    );
 
     // 4. LinkerFailed + stale-output removal: pre-create a stale binary at `exe_path`,
     //    link the corrupt `.o`, and verify `LinkerFailed` with stderr AND `!exe_path.exists()`.

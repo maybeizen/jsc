@@ -37,24 +37,21 @@ impl LinkConfig {
 /// configured linker driver.
 ///
 /// The linker driver is invoked directly via [`Command`] (never through a
-/// shell) with all `object_paths` followed by `-o <output_path>`. If linking
-/// fails after process launch, any pre-existing file at `output_path` is
-/// removed so a failed build never leaves a stale binary behind (`GOAL.md` §6,
-/// ADR 0003 §5).
+/// shell) with all `object_paths` followed by `-o <output_path>`. Once
+/// `output_path` has been validated as non-empty and not a directory, any
+/// subsequent failure (`EmptyObjectList`, `LinkerSpawn`, or `LinkerFailed`)
+/// removes any pre-existing file at `output_path` so a failed build never
+/// leaves a stale binary behind (`GOAL.md` §6, ADR 0003 §5).
 ///
 /// # Errors
 ///
 /// Returns:
-/// - [`CodegenError::EmptyObjectList`] if `config.object_paths` is empty.
 /// - [`CodegenError::InvalidOutputPath`] if `config.output_path` is empty or
 ///   points to an existing directory.
+/// - [`CodegenError::EmptyObjectList`] if `config.object_paths` is empty.
 /// - [`CodegenError::LinkerSpawn`] if the linker process cannot be started.
 /// - [`CodegenError::LinkerFailed`] if the linker exits with a non-zero status.
 pub fn link_executable(config: &LinkConfig) -> Result<(), CodegenError> {
-    if config.object_paths.is_empty() {
-        return Err(CodegenError::EmptyObjectList);
-    }
-
     if config.output_path.as_os_str().is_empty() {
         return Err(CodegenError::InvalidOutputPath {
             path: config.output_path.clone(),
@@ -69,14 +66,22 @@ pub fn link_executable(config: &LinkConfig) -> Result<(), CodegenError> {
         });
     }
 
+    if config.object_paths.is_empty() {
+        let _ = std::fs::remove_file(&config.output_path);
+        return Err(CodegenError::EmptyObjectList);
+    }
+
     let output = Command::new(&config.linker)
         .args(&config.object_paths)
         .arg("-o")
         .arg(&config.output_path)
         .output()
-        .map_err(|source| CodegenError::LinkerSpawn {
-            linker: config.linker.clone(),
-            source,
+        .map_err(|source| {
+            let _ = std::fs::remove_file(&config.output_path);
+            CodegenError::LinkerSpawn {
+                linker: config.linker.clone(),
+                source,
+            }
         })?;
 
     if !output.status.success() {

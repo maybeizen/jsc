@@ -3,7 +3,7 @@
 //! Lowers a minimal LLVM IR module (`njc_poc_compute(i64, i64) -> i64` and
 //! `main() -> i32`), emits a Linux x86-64 PIC ELF64 relocatable object file,
 //! links it into a standalone native executable via `clang`, and verifies the
-//! resulting object and binary using `readelf`, `nm`, `ldd`, and isolated
+//! resulting object and binary using `readelf` (`-h`, `-d`), `nm`, and isolated
 //! (`env_clear`) execution under both Debug (`None`) and Release (`default<O2>`)
 //! profiles.
 
@@ -81,6 +81,20 @@ fn has_defined_text_symbol(nm_output: &str, symbol: &str) -> bool {
         let name = parts.next();
         kind == Some("T") && name == Some(symbol)
     })
+}
+
+fn parse_dt_needed(readelf_d_output: &str) -> Vec<&str> {
+    readelf_d_output
+        .lines()
+        .filter_map(|line| {
+            if !line.contains("(NEEDED)") {
+                return None;
+            }
+            let start = line.find('[')? + 1;
+            let end = line[start..].find(']')? + start;
+            Some(&line[start..end])
+        })
+        .collect()
 }
 
 fn assert_no_fast_math(ir: &str) {
@@ -285,22 +299,29 @@ fn build_link_and_verify_poc(
         "expected defined text symbol `T njc_poc_compute` in nm output:\n{nm_output}"
     );
 
-    // 4. Verify dynamic dependencies via `ldd <exe>` (zero LLVM or JS engine refs).
-    let ldd_output = run_tool("ldd", &[exe_path_str]);
-    let ldd_lower = ldd_output.to_ascii_lowercase();
-    for forbidden in [
-        "llvm",
-        "node",
-        "v8",
-        "javascriptcore",
-        "quickjs",
-        "spidermonkey",
-        "mozjs",
-    ] {
-        assert!(
-            !ldd_lower.contains(forbidden),
-            "unexpected `{forbidden}` dependency in ldd output:\n{ldd_output}"
-        );
+    // 4. Verify dynamic dependencies statically via `readelf -d <exe>` (DT_NEEDED; zero LLVM or JS engine refs).
+    let dynamic_output = run_tool("readelf", &["-d", exe_path_str]);
+    let needed_libs = parse_dt_needed(&dynamic_output);
+    assert!(
+        !needed_libs.is_empty(),
+        "expected at least one DT_NEEDED shared library in `readelf -d` output:\n{dynamic_output}"
+    );
+    for soname in &needed_libs {
+        let soname_lower = soname.to_ascii_lowercase();
+        for forbidden in [
+            "llvm",
+            "node",
+            "v8",
+            "javascriptcore",
+            "quickjs",
+            "spidermonkey",
+            "mozjs",
+        ] {
+            assert!(
+                !soname_lower.contains(forbidden),
+                "unexpected `{forbidden}` DT_NEEDED dependency `{soname}` in `readelf -d` output:\n{dynamic_output}"
+            );
+        }
     }
 
     // 5. Execute standalone native ELF binary in a completely clean environment.
@@ -329,7 +350,7 @@ fn build_link_and_verify_poc(
             println!("  {line}");
         }
     }
-    println!("=== [{profile_name}] ldd poc ===\n{ldd_output}");
+    println!("=== [{profile_name}] readelf -d poc (DT_NEEDED) ===\n{needed_libs:?}");
     println!(
         "=== [{profile_name}] clean-env execution: exit={:?}, stdout={:?} ===",
         run_output.status.code(),
