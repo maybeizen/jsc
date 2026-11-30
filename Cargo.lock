@@ -335,61 +335,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jsc-cli"
-version = "0.0.0"
-dependencies = [
- "clap",
-]
-
-[[package]]
-name = "jsc-codegen"
-version = "0.0.0"
-dependencies = [
- "inkwell",
-]
-
-[[package]]
-name = "jsc-diagnostics"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-frontend"
-version = "0.0.0"
-dependencies = [
- "oxc_allocator",
- "oxc_parser",
- "oxc_span",
-]
-
-[[package]]
-name = "jsc-ir"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-lowering"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-optimize"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-runtime"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-runtime-abi"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-semantics"
-version = "0.0.0"
-
-[[package]]
-name = "jsc-test-harness"
-version = "0.0.0"
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -426,6 +371,61 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "njc-cli"
+version = "0.0.0"
+dependencies = [
+ "clap",
+]
+
+[[package]]
+name = "njc-codegen"
+version = "0.0.0"
+dependencies = [
+ "inkwell",
+]
+
+[[package]]
+name = "njc-diagnostics"
+version = "0.0.0"
+
+[[package]]
+name = "njc-frontend"
+version = "0.0.0"
+dependencies = [
+ "oxc_allocator",
+ "oxc_parser",
+ "oxc_span",
+]
+
+[[package]]
+name = "njc-ir"
+version = "0.0.0"
+
+[[package]]
+name = "njc-lowering"
+version = "0.0.0"
+
+[[package]]
+name = "njc-optimize"
+version = "0.0.0"
+
+[[package]]
+name = "njc-runtime"
+version = "0.0.0"
+
+[[package]]
+name = "njc-runtime-abi"
+version = "0.0.0"
+
+[[package]]
+name = "njc-semantics"
+version = "0.0.0"
+
+[[package]]
+name = "njc-test-harness"
+version = "0.0.0"
 
 [[package]]
 name = "nonmax"

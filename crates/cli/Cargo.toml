@@ -1,13 +1,13 @@
 [package]
-name = "jsc-cli"
-description = "Command-line driver for the experimental native JavaScript compiler."
+name = "njc-cli"
+description = "Command-line driver for NativeJS (njc), the Native JavaScript Compiler."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "jsc"
+name = "njc"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,5 +1,5 @@
 [package]
-name = "jsc-semantics"
+name = "njc-semantics"
 description = "Binding resolution, scopes, and capture analysis."
 version.workspace = true
 edition.workspace = true

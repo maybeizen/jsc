@@ -1,5 +1,5 @@
 [package]
-name = "jsc-diagnostics"
+name = "njc-diagnostics"
 description = "Source-aware compiler diagnostics."
 version.workspace = true
 edition.workspace = true

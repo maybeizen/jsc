@@ -1,5 +1,5 @@
 [package]
-name = "jsc-frontend"
+name = "njc-frontend"
 description = "Parser adapter, source spans, and supported-subset validation."
 version.workspace = true
 edition.workspace = true

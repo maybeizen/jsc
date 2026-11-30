@@ -1,5 +1,5 @@
 [package]
-name = "jsc-runtime-abi"
+name = "njc-runtime-abi"
 description = "Shared runtime ABI: layouts, signatures, and ABI version."
 version.workspace = true
 edition.workspace = true

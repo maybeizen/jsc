@@ -1,5 +1,5 @@
 [package]
-name = "jsc-runtime"
+name = "njc-runtime"
 description = "Runtime: values, objects, strings, GC, promises, and jobs."
 version.workspace = true
 edition.workspace = true

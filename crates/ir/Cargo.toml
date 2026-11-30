@@ -1,5 +1,5 @@
 [package]
-name = "jsc-ir"
+name = "njc-ir"
 description = "Language-level IR: typed IDs, CFG, instructions, and verifier."
 version.workspace = true
 edition.workspace = true

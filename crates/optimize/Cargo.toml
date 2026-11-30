@@ -1,5 +1,5 @@
 [package]
-name = "jsc-optimize"
+name = "njc-optimize"
 description = "Conservative language-level IR transformations."
 version.workspace = true
 edition.workspace = true

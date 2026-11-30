@@ -1,5 +1,5 @@
 [package]
-name = "jsc-lowering"
+name = "njc-lowering"
 description = "Lowering from the parsed AST to the language IR."
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,5 @@
 [package]
-name = "jsc-test-harness"
+name = "njc-test-harness"
 description = "Native execution, differential, and conformance test harness."
 version.workspace = true
 edition.workspace = true
