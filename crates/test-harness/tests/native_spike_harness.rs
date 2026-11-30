@@ -269,6 +269,12 @@ where
             .expect("inspect linked native ELF64 executable");
         assert!(report.file_output.contains("ELF 64-bit"));
         assert!(report.readelf_output.contains("X86-64"));
+        assert!(
+            report
+                .needed_libraries
+                .iter()
+                .any(|lib| lib.starts_with("libc.so"))
+        );
 
         let mut exec_cfg = ExecConfig::clean(&exe_path);
         exec_cfg.timeout = spec.timeout;

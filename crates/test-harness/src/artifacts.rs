@@ -24,8 +24,10 @@ pub struct ArtifactReport {
     pub readelf_output: String,
     /// Standard output from `nm -n --defined-only <exe>`.
     pub nm_output: String,
-    /// Standard output from `ldd <exe>`.
-    pub ldd_output: String,
+    /// Standard output from `readelf -d <exe>`.
+    pub dynamic_output: String,
+    /// Shared library SONAMEs parsed from `DT_NEEDED` entries in `readelf -d`.
+    pub needed_libraries: Vec<String>,
 }
 
 /// Inspects a compiled ELF relocatable object file via `readelf -h` and verifies
@@ -43,12 +45,13 @@ pub fn inspect_object_file(obj_path: &Path) -> Result<String, HarnessError> {
 }
 
 /// Inspects a linked native executable via `file`, `readelf -h`,
-/// `nm -n --defined-only`, and `ldd`, verifying:
+/// `nm -n --defined-only`, and static `readelf -d` (without invoking the
+/// dynamic loader), verifying:
 ///
 /// - `ELF64`, `X86-64`, and `DYN` or `EXEC` ELF type.
 /// - Every symbol in `expected_symbols` is present as a defined text (`T`) symbol.
-/// - Zero linkage against LLVM or any JavaScript engine library (`llvm`, `node`,
-///   `v8`, `javascriptcore`, `quickjs`, `spidermonkey`, `mozjs`).
+/// - Zero `DT_NEEDED` linkage against LLVM or any JavaScript engine library
+///   (`llvm`, `node`, `v8`, `javascriptcore`, `quickjs`, `spidermonkey`, `mozjs`).
 ///
 /// # Errors
 ///
@@ -74,17 +77,18 @@ fn inspect_native_executable_with_runner(
     let file_output = tool_runner("file", &[path_str])?;
     let readelf_output = tool_runner("readelf", &["-h", path_str])?;
     let nm_output = tool_runner("nm", &["-n", "--defined-only", path_str])?;
-    let ldd_output = tool_runner("ldd", &[path_str])?;
+    let dynamic_output = tool_runner("readelf", &["-d", path_str])?;
 
     validate_executable_readelf(&readelf_output)?;
     validate_defined_text_symbols(&nm_output, expected_symbols)?;
-    validate_ldd_dependencies(&ldd_output)?;
+    let needed_libraries = validate_needed_dependencies(&dynamic_output)?;
 
     Ok(ArtifactReport {
         file_output,
         readelf_output,
         nm_output,
-        ldd_output,
+        dynamic_output,
+        needed_libraries,
     })
 }
 
@@ -189,18 +193,33 @@ fn validate_defined_text_symbols(
     Ok(())
 }
 
-fn validate_ldd_dependencies(ldd_output: &str) -> Result<(), HarnessError> {
-    let lower = ldd_output.to_ascii_lowercase();
-    for forbidden in FORBIDDEN_LINK_SUBSTRINGS {
-        if lower.contains(forbidden) {
-            return Err(HarnessError::ArtifactViolation {
-                message: format!(
-                    "executable links forbidden runtime/engine dependency matching `{forbidden}`"
-                ),
-            });
+fn parse_needed_libraries(dynamic_output: &str) -> Vec<String> {
+    dynamic_output
+        .lines()
+        .filter_map(|line| {
+            let rest = line.split_once("(NEEDED)")?.1;
+            let start = rest.find('[')? + 1;
+            let end = rest[start..].find(']')?;
+            Some(rest[start..start + end].to_string())
+        })
+        .collect()
+}
+
+fn validate_needed_dependencies(dynamic_output: &str) -> Result<Vec<String>, HarnessError> {
+    let needed = parse_needed_libraries(dynamic_output);
+    for soname in &needed {
+        let lower = soname.to_ascii_lowercase();
+        for forbidden in FORBIDDEN_LINK_SUBSTRINGS {
+            if lower.contains(forbidden) {
+                return Err(HarnessError::ArtifactViolation {
+                    message: format!(
+                        "executable links forbidden runtime/engine dependency `{soname}` matching `{forbidden}`"
+                    ),
+                });
+            }
         }
     }
-    Ok(())
+    Ok(needed)
 }
 
 #[cfg(test)]
@@ -260,7 +279,15 @@ mod tests {
         assert!(report.file_output.contains("ELF 64-bit"));
         assert!(report.readelf_output.contains("ELF64"));
         assert!(report.nm_output.contains("T main"));
-        assert!(!report.ldd_output.is_empty());
+        assert!(!report.dynamic_output.is_empty());
+        assert!(
+            report
+                .needed_libraries
+                .iter()
+                .any(|lib| lib.starts_with("libc.so")),
+            "expected libc in DT_NEEDED entries, got: {:?}",
+            report.needed_libraries
+        );
 
         let wrong_kind = inspect_object_file(&exe_path)
             .expect_err("executable should fail relocatable object check");
@@ -348,21 +375,29 @@ mod tests {
     fn inspect_native_executable_with_runner_propagates_each_failure() {
         let valid_readelf = "Class: ELF64\nType: DYN (Position-Independent Executable file)\nMachine: Advanced Micro Devices X86-64\n";
         let valid_nm = "0000000000001120 T main\n";
-        let valid_ldd = "libc.so.6 => /usr/lib/libc.so.6\n";
+        let valid_dynamic =
+            " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n";
 
-        for fail_tool in ["file", "readelf", "nm", "ldd"] {
+        for (fail_tool, fail_flag) in [
+            ("file", None),
+            ("readelf", Some("-h")),
+            ("nm", None),
+            ("readelf", Some("-d")),
+        ] {
             let err =
-                inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, _| {
-                    if tool == fail_tool {
+                inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
+                    let is_target = tool == fail_tool
+                        && fail_flag.is_none_or(|flag| args.first().copied() == Some(flag));
+                    if is_target {
                         Err(HarnessError::ToolFailed {
                             program: tool.to_string(),
                             status_code: Some(1),
                             stderr: "failed".to_string(),
                         })
                     } else {
-                        Ok(match tool {
-                            "file" => "ELF 64-bit".to_string(),
-                            "readelf" => valid_readelf.to_string(),
+                        Ok(match (tool, args.first().copied()) {
+                            ("file", _) => "ELF 64-bit".to_string(),
+                            ("readelf", Some("-h")) => valid_readelf.to_string(),
                             _ => valid_nm.to_string(),
                         })
                     }
@@ -372,11 +407,12 @@ mod tests {
         }
 
         let bad_readelf_err =
-            inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, _| {
-                Ok(match tool {
-                    "readelf" => "Class: ELF32\n".to_string(),
-                    "nm" => valid_nm.to_string(),
-                    _ => valid_ldd.to_string(),
+            inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
+                Ok(match (tool, args.first().copied()) {
+                    ("readelf", Some("-h")) => "Class: ELF32\n".to_string(),
+                    ("readelf", Some("-d")) => valid_dynamic.to_string(),
+                    ("nm", _) => valid_nm.to_string(),
+                    _ => "ELF 64-bit".to_string(),
                 })
             })
             .expect_err("invalid readelf must fail");
@@ -385,18 +421,21 @@ mod tests {
             HarnessError::ArtifactViolation { .. }
         ));
 
-        let bad_ldd_err =
-            inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, _| {
-                Ok(match tool {
-                    "readelf" => valid_readelf.to_string(),
-                    "nm" => valid_nm.to_string(),
-                    "ldd" => "libLLVM-23.so => /usr/lib/libLLVM-23.so\n".to_string(),
+        let bad_dynamic_err =
+            inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
+                Ok(match (tool, args.first().copied()) {
+                    ("readelf", Some("-h")) => valid_readelf.to_string(),
+                    ("readelf", Some("-d")) => {
+                        " 0x0000000000000001 (NEEDED)             Shared library: [libLLVM-23.so]\n"
+                            .to_string()
+                    }
+                    ("nm", _) => valid_nm.to_string(),
                     _ => "ELF 64-bit".to_string(),
                 })
             })
-            .expect_err("forbidden ldd dependency must fail");
+            .expect_err("forbidden DT_NEEDED dependency must fail");
         assert!(matches!(
-            bad_ldd_err,
+            bad_dynamic_err,
             HarnessError::ArtifactViolation { .. }
         ));
     }
@@ -435,21 +474,30 @@ mod tests {
     }
 
     #[test]
-    fn validate_ldd_dependencies_rejects_forbidden_engines() {
-        let clean = "\tlinux-vdso.so.1 (0x00007fff)\n\tlibc.so.6 => /usr/lib/libc.so.6\n\t/lib64/ld-linux-x86-64.so.2\n";
-        assert!(validate_ldd_dependencies(clean).is_ok());
+    fn validate_needed_dependencies_rejects_forbidden_engines() {
+        let clean = "\
+Dynamic section at offset 0x2df0 contains 24 entries:
+  Tag        Type                         Name/Value
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: missing_brackets
+ 0x0000000000000001 (NEEDED)             Shared library: [unclosed
+ 0x000000000000000c (INIT)               0x1000
+";
+        let libs = validate_needed_dependencies(clean).expect("clean DT_NEEDED must pass");
+        assert_eq!(libs, vec!["libc.so.6", "libm.so.6"]);
 
         for bad in [
-            "libLLVM-23.so => /usr/lib/libLLVM-23.so",
-            "libnode.so.127 => /usr/lib/libnode.so.127",
-            "libv8.so => /usr/lib/libv8.so",
-            "libJavaScriptCore.so => /usr/lib/libJavaScriptCore.so",
-            "libquickjs.so => /usr/lib/libquickjs.so",
-            "libspidermonkey.so => /usr/lib/libspidermonkey.so",
-            "libmozjs-128.so => /usr/lib/libmozjs-128.so",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libLLVM-23.so]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libnode.so.127]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libv8.so]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libJavaScriptCore.so]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libquickjs.so]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libspidermonkey.so]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libmozjs-128.so]",
         ] {
-            let err = validate_ldd_dependencies(bad)
-                .expect_err("forbidden library dependency must be rejected");
+            let err = validate_needed_dependencies(bad)
+                .expect_err("forbidden DT_NEEDED library must be rejected");
             assert!(matches!(err, HarnessError::ArtifactViolation { .. }));
         }
     }

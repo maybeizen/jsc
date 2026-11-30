@@ -92,10 +92,17 @@ pub struct ExecOutcome {
 /// Runs `config.program` directly (never via a shell), capturing stdout and stderr
 /// concurrently and enforcing `config.timeout`.
 ///
-/// The child is placed in its own Unix process group (`process_group(0)`). If
-/// `config.timeout` elapses before exit, the entire process group is terminated
-/// with `SIGKILL` and reaped so neither the child nor any descendant process can
-/// outlive the test.
+/// The child is placed in its own Unix process group (`process_group(0)`). Both
+/// on timeout and after the direct child exits, the entire process group is
+/// terminated with `SIGKILL` so no same-group descendant can outlive the test or
+/// hold stdout/stderr pipes open past `config.timeout`.
+///
+/// # Limitations
+///
+/// Process-group cleanup cannot terminate a descendant that explicitly leaves
+/// the child's process group (for example via `setsid()` or `setpgid()`). If
+/// such a detached descendant retains open stdout/stderr pipe descriptors,
+/// pipe draining will wait until those descriptors are closed.
 ///
 /// # Errors
 ///
@@ -153,7 +160,10 @@ fn run_executable_with_waiter(
 
         let wait_result = loop {
             match try_wait(&mut child) {
-                Ok(Some(status)) => break Ok(Some(status)),
+                Ok(Some(status)) => {
+                    kill_process_group_by_id(child.id());
+                    break Ok(Some(status));
+                }
                 Ok(None) => {
                     if start.elapsed() >= config.timeout {
                         kill_process_group(&mut child);
@@ -202,14 +212,17 @@ fn read_pipe_to_string(mut pipe: impl Read) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-fn kill_process_group(child: &mut Child) {
-    let pid = child.id();
+fn kill_process_group_by_id(pgid: u32) {
     let _ = Command::new("kill")
-        .args(["-KILL", &format!("-{pid}")])
+        .args(["-KILL", &format!("-{pgid}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+fn kill_process_group(child: &mut Child) {
+    kill_process_group_by_id(child.id());
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -334,7 +347,7 @@ mod tests {
             "_".to_string(),
             pid_file_str,
         ];
-        cfg.timeout = Duration::from_millis(250);
+        cfg.timeout = Duration::from_millis(450);
 
         let err = run_executable(&cfg).expect_err("sleeping process must time out");
         assert!(matches!(
@@ -344,7 +357,7 @@ mod tests {
                 ref stderr,
                 timeout,
                 ..
-            } if timeout == Duration::from_millis(250)
+            } if timeout == Duration::from_millis(450)
                 && stdout.contains("before_out")
                 && stderr.contains("before_err")
         ));
@@ -366,6 +379,52 @@ mod tests {
         assert!(
             !status.success(),
             "descendant process {descendant_pid} must be terminated on timeout"
+        );
+    }
+
+    #[test]
+    fn run_executable_kills_same_pgid_descendant_after_early_child_exit() {
+        let ws = TestWorkspace::new("runner-early-exit").expect("create workspace");
+        let pid_file = ws.artifact_path("descendant.pid");
+        let pid_file_str = pid_file.to_str().expect("utf8 path").to_string();
+
+        let mut cfg = ExecConfig::inherit("/bin/sh");
+        cfg.args = vec![
+            "-c".to_string(),
+            "echo early_out; sleep 30 & echo $! > \"$1\"; exit 0".to_string(),
+            "_".to_string(),
+            pid_file_str,
+        ];
+        cfg.timeout = Duration::from_millis(500);
+
+        let start = Instant::now();
+        let outcome = run_executable(&cfg).expect("child exiting early must not hang on pipes");
+        let elapsed = start.elapsed();
+
+        assert_eq!(outcome.termination, Termination::Exited(0));
+        assert!(outcome.stdout.contains("early_out"));
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "early child exit should not block on descendant stdout pipe (elapsed: {elapsed:?})"
+        );
+
+        let pid_text = std::fs::read_to_string(&pid_file).expect("descendant pid file written");
+        let descendant_pid = pid_text.trim();
+        assert!(
+            !descendant_pid.is_empty(),
+            "descendant pid should have been recorded"
+        );
+
+        std::thread::sleep(Duration::from_millis(20));
+        let status = Command::new("kill")
+            .args(["-0", descendant_pid])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("invoke kill -0");
+        assert!(
+            !status.success(),
+            "same-pgid descendant {descendant_pid} must be terminated after child exits"
         );
     }
 
