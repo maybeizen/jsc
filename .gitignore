@@ -1,0 +1,14 @@
+# Build output
+/target
+
+# Coverage artifacts
+/coverage
+*.profraw
+*.profdata
+lcov.info
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
