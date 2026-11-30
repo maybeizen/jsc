@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_ROOT="${NJC_COVERAGE_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$REPO_ROOT"
 
 MODE="combined"
@@ -101,6 +101,11 @@ if not isinstance(data, list) or not data:
     sys.exit(1)
 
 
+CHAR_LITERAL_RE = re.compile(
+    r"'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]+\}|.)|[^'\\\n\r])'"
+)
+
+
 def strip_rust_comments_and_strings(src: str) -> str:
     """Strip Rust line/block comments (with nesting) and string/char literals."""
     out = []
@@ -148,6 +153,24 @@ def strip_rust_comments_and_strings(src: str) -> str:
                 else:
                     i = end_pos + len(end_seq)
                 out.append('""')
+                continue
+        # Byte-char literal: b'c', b'"', b'\'', b'\x7f' (preserving identifiers ending in b)
+        if (
+            ch == "b"
+            and nxt == "'"
+            and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_"))
+        ):
+            m = CHAR_LITERAL_RE.match(src, i + 1)
+            if m:
+                out.append("''")
+                i = m.end()
+                continue
+        # Char literal: 'c', '"', '{', '}', '\'', '\x22', '\u{7b}' (preserving lifetimes like 'a)
+        if ch == "'":
+            m = CHAR_LITERAL_RE.match(src, i)
+            if m:
+                out.append("''")
+                i = m.end()
                 continue
         # Normal string literal
         if ch == '"':
@@ -450,6 +473,7 @@ mkdir -p target/llvm-cov
 
 if [[ "$MODE" == "unit" ]]; then
     echo "Running unit-test-only coverage (--workspace --lib --bins --locked)..."
+    cargo llvm-cov clean --workspace --locked
     cargo llvm-cov --workspace --lib --bins --locked --no-report
     cargo llvm-cov report
     cargo llvm-cov report --json --summary-only --output-path target/llvm-cov/unit-summary.json
@@ -458,6 +482,7 @@ if [[ "$MODE" == "unit" ]]; then
 fi
 
 echo "Running combined workspace coverage (--workspace --all-targets --locked)..."
+cargo llvm-cov clean --workspace --locked
 cargo llvm-cov --workspace --all-targets --locked --no-report
 cargo llvm-cov report
 cargo llvm-cov report --json --summary-only --output-path target/llvm-cov/summary.json

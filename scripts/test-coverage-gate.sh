@@ -175,6 +175,64 @@ nightly_fail[0] = make_file_entry(
     str(all_prod_files[0]), br_cnt=4, br_cov=3, br_notcov=1
 )
 write_report("fail_nightly_branches.json", nightly_fail)
+
+# 7. Synthetic workspace verifying Rust char/byte-char literal stripping ('"', '{', '}', '\'', '\x..', '\u{..}', b'"')
+#    while preserving lifetimes ('a) and #[cfg(test)] brace balancing.
+char_repo = tmp_dir / "char_lit_repo"
+lexer_src = char_repo / "crates" / "lexer" / "src" / "lib.rs"
+consts_src = char_repo / "crates" / "consts" / "src" / "lib.rs"
+lexer_src.parent.mkdir(parents=True, exist_ok=True)
+consts_src.parent.mkdir(parents=True, exist_ok=True)
+
+lexer_src.write_text(
+    """
+pub const QUOTE: char = '"';
+pub const LBRACE: char = '{';
+pub const RBRACE: char = '}';
+pub const ESC_QUOTE: char = '\\'';
+pub const HEX_QUOTE: char = '\\x22';
+pub const UNI_BRACE: char = '\\u{7b}';
+pub const BYTE_QUOTE: u8 = b'"';
+
+#[cfg(test)]
+mod tests {
+    fn test_only_helper() {
+        let _ = ('"', '{', '}', '\\'', '\\x22', '\\u{7d}', b'"');
+    }
+}
+
+pub fn lex<'a>(input: &'a str) -> &'a str {
+    let _ = ('"', b'"');
+    input
+}
+""",
+    encoding="utf-8",
+)
+
+consts_src.write_text(
+    """
+pub const ONLY_QUOTE: char = '"';
+
+#[cfg(test)]
+mod tests {
+    fn test_only_fn() {
+        let _ = ('{', '}', '"', b'"');
+    }
+}
+""",
+    encoding="utf-8",
+)
+
+# Report including lexer (expected) and omitting consts (const-only + cfg(test)): must PASS.
+write_report(
+    "pass_char_literals.json",
+    [make_file_entry(str(lexer_src))],
+)
+# Report omitting lexer (which has a real fn after char literals & cfg(test)): must FAIL.
+write_report(
+    "fail_char_literals_missing_lexer.json",
+    [make_file_entry(str(consts_src))],
+)
 PYEOF
 
 pass_count=0
@@ -255,6 +313,16 @@ assert_fail \
     "nightly branch coverage 1 missed" \
     "$TMP_DIR/fail_nightly_branches.json" \
     "UNCOVERED branches"
+
+NJC_COVERAGE_REPO_ROOT="$TMP_DIR/char_lit_repo" assert_pass \
+    "char/byte-char literals + lifetimes + cfg(test) discovery pass" \
+    "$TMP_DIR/pass_char_literals.json" \
+    "expected production files checked: 1"
+
+NJC_COVERAGE_REPO_ROOT="$TMP_DIR/char_lit_repo" assert_fail \
+    "char/byte-char literals do not hide missing production file" \
+    "$TMP_DIR/fail_char_literals_missing_lexer.json" \
+    "UNINSTRUMENTED production file missing from coverage JSON: crates/lexer/src/lib.rs"
 
 echo ""
 echo "All $pass_count coverage-gate self-tests passed."
