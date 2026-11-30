@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[workspace.dependencies]
+# Parser (Oxc). Pinned exactly: Oxc makes frequent breaking API changes.
+oxc_allocator = "=0.160.0"
+oxc_parser = "=0.160.0"
+oxc_span = "=0.160.0"
+
+# LLVM backend. System LLVM 23.1 is shared-only, so link dynamically.
+# See docs/adr/0001-toolchain-and-dependency-pins.md.
+inkwell = { version = "=0.11.0", default-features = false, features = ["llvm23-1-prefer-dynamic", "target-x86"] }
+
+# Infrastructure
+clap = { version = "4.6", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+debug = "line-tables-only"
