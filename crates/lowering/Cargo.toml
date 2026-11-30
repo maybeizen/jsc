@@ -1,0 +1,12 @@
+[package]
+name = "jsc-lowering"
+description = "Lowering from the parsed AST to the language IR."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
