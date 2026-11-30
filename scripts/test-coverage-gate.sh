@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Controlled self-test of scripts/coverage.sh --check-json (GOAL.md §21).
+#
+# Uses temporary synthetic LLVM coverage JSON reports (cleaned up on exit)
+# to verify that the raw-count coverage gate:
+#   1. PASSES when all expected production files have 0 missed lines/functions/regions
+#      (and ignores third-party / integration test files with uncovered lines).
+#   2. FAILS on 99.99% line coverage (9999/10000, 1 missed) — no rounding to 100%.
+#   3. FAILS on a missed function.
+#   4. FAILS on a missed region.
+#   5. FAILS when an expected production file is missing/uninstrumented.
+#   6. Enforces branches when branch instrumentation is present (nightly), and
+#      explicitly prints "branches: unavailable (requires nightly toolchain)" when 0.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+COVERAGE_SCRIPT="$REPO_ROOT/scripts/coverage.sh"
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/njc-coverage-gate-test.XXXXXX")"
+cleanup() {
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+# Generate all synthetic JSON fixtures dynamically against the workspace's
+# current expected production files so the self-test stays valid as crates grow.
+python3 - "$REPO_ROOT" "$TMP_DIR" <<'PYEOF'
+import json
+import re
+import sys
+from pathlib import Path
+
+repo_root = Path(sys.argv[1]).resolve()
+tmp_dir = Path(sys.argv[2])
+
+# Discover all crates/*/src/**/*.rs files so synthetic passing reports include
+# every active production file in the workspace.
+all_prod_files = sorted(
+    (repo_root / "crates").glob("*/src/**/*.rs")
+)
+if not all_prod_files:
+    print("error: no files found under crates/*/src/**/*.rs", file=sys.stderr)
+    sys.exit(1)
+
+
+def make_file_entry(
+    path: str,
+    lines_cnt: int = 10,
+    lines_cov: int = 10,
+    fn_cnt: int = 2,
+    fn_cov: int = 2,
+    reg_cnt: int = 12,
+    reg_cov: int = 12,
+    reg_notcov: int | None = None,
+    br_cnt: int = 0,
+    br_cov: int = 0,
+    br_notcov: int | None = None,
+    fake_line_percent: float | None = None,
+) -> dict:
+    if reg_notcov is None:
+        reg_notcov = reg_cnt - reg_cov
+    if br_notcov is None:
+        br_notcov = br_cnt - br_cov
+    line_pct = (
+        fake_line_percent
+        if fake_line_percent is not None
+        else (100.0 * lines_cov / lines_cnt if lines_cnt else 0.0)
+    )
+    return {
+        "filename": path,
+        "summary": {
+            "branches": {
+                "count": br_cnt,
+                "covered": br_cov,
+                "notcovered": br_notcov,
+                "percent": (100.0 * br_cov / br_cnt) if br_cnt else 0.0,
+            },
+            "functions": {
+                "count": fn_cnt,
+                "covered": fn_cov,
+                "percent": (100.0 * fn_cov / fn_cnt) if fn_cnt else 0.0,
+            },
+            "lines": {
+                "count": lines_cnt,
+                "covered": lines_cov,
+                "percent": line_pct,
+            },
+            "regions": {
+                "count": reg_cnt,
+                "covered": reg_cov,
+                "notcovered": reg_notcov,
+                "percent": (100.0 * reg_cov / reg_cnt) if reg_cnt else 0.0,
+            },
+        },
+    }
+
+
+def write_report(name: str, files: list[dict]) -> None:
+    payload = {
+        "data": [{"files": files, "totals": {}}],
+        "type": "llvm.coverage.json.export",
+        "version": "3.1.0",
+    }
+    (tmp_dir / name).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+# 1. Passing report (0 missed lines/functions/regions + excluded test/dep files with misses).
+passing_files = [make_file_entry(str(p)) for p in all_prod_files]
+passing_files.append(
+    make_file_entry(
+        str(repo_root / "crates" / "cli" / "tests" / "cli.rs"),
+        lines_cnt=10,
+        lines_cov=5,
+        fn_cnt=2,
+        fn_cov=1,
+        reg_cnt=10,
+        reg_cov=5,
+    )
+)
+passing_files.append(
+    make_file_entry(
+        "/home/runner/.cargo/registry/src/example-dep/src/lib.rs",
+        lines_cnt=100,
+        lines_cov=10,
+        fn_cnt=10,
+        fn_cov=1,
+        reg_cnt=100,
+        reg_cov=10,
+    )
+)
+write_report("pass.json", passing_files)
+
+# 2. Fail on 99.99% lines (9999/10000, 1 missed; even with percent=100.0 rounding).
+fail_9999 = [make_file_entry(str(p)) for p in all_prod_files]
+fail_9999[0] = make_file_entry(
+    str(all_prod_files[0]),
+    lines_cnt=10000,
+    lines_cov=9999,
+    fake_line_percent=100.0,
+)
+write_report("fail_9999_lines.json", fail_9999)
+
+# 3. Fail on missed function (1/2 functions covered).
+fail_fn = [make_file_entry(str(p)) for p in all_prod_files]
+fail_fn[0] = make_file_entry(str(all_prod_files[0]), fn_cnt=2, fn_cov=1)
+write_report("fail_missed_function.json", fail_fn)
+
+# 4. Fail on missed region (99/100 regions covered).
+fail_reg = [make_file_entry(str(p)) for p in all_prod_files]
+fail_reg[0] = make_file_entry(str(all_prod_files[0]), reg_cnt=100, reg_cov=99)
+write_report("fail_missed_region.json", fail_reg)
+
+# 5. Fail on missing/uninstrumented expected production file (drop crates/cli/src/main.rs).
+cli_main = (repo_root / "crates" / "cli" / "src" / "main.rs").resolve()
+fail_missing = [
+    make_file_entry(str(p))
+    for p in all_prod_files
+    if p.resolve() != cli_main
+]
+write_report("fail_missing_file.json", fail_missing)
+
+# 6. Nightly branch coverage pass (0 missed branches) and fail (1 missed branch).
+nightly_pass = [
+    make_file_entry(str(p), br_cnt=4, br_cov=4, br_notcov=0)
+    for p in all_prod_files
+]
+write_report("pass_nightly_branches.json", nightly_pass)
+
+nightly_fail = [
+    make_file_entry(str(p), br_cnt=4, br_cov=4, br_notcov=0)
+    for p in all_prod_files
+]
+nightly_fail[0] = make_file_entry(
+    str(all_prod_files[0]), br_cnt=4, br_cov=3, br_notcov=1
+)
+write_report("fail_nightly_branches.json", nightly_fail)
+PYEOF
+
+pass_count=0
+
+assert_pass() {
+    local label="$1"
+    local json_file="$2"
+    local expected_substr="$3"
+    local output
+    if ! output="$("$COVERAGE_SCRIPT" --check-json "$json_file" 2>&1)"; then
+        echo "FAIL [$label]: expected exit 0, got non-zero" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -n "$expected_substr" ]] && [[ "$output" != *"$expected_substr"* ]]; then
+        echo "FAIL [$label]: expected output to contain '$expected_substr'" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "PASS [$label]"
+    pass_count=$((pass_count + 1))
+}
+
+assert_fail() {
+    local label="$1"
+    local json_file="$2"
+    local expected_substr="$3"
+    local output
+    set +e
+    output="$("$COVERAGE_SCRIPT" --check-json "$json_file" 2>&1)"
+    local rc=$?
+    set -e
+    if [[ "$rc" -eq 0 ]]; then
+        echo "FAIL [$label]: expected non-zero exit, got 0" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -n "$expected_substr" ]] && [[ "$output" != *"$expected_substr"* ]]; then
+        echo "FAIL [$label]: expected output to contain '$expected_substr'" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "PASS [$label] (correctly failed with exit $rc)"
+    pass_count=$((pass_count + 1))
+}
+
+assert_pass \
+    "100% raw counts + stable branches unavailable" \
+    "$TMP_DIR/pass.json" \
+    "branches: unavailable (requires nightly toolchain)"
+
+assert_fail \
+    "99.99% lines (9999/10000, 1 missed, no rounding)" \
+    "$TMP_DIR/fail_9999_lines.json" \
+    "UNCOVERED lines"
+
+assert_fail \
+    "missed function" \
+    "$TMP_DIR/fail_missed_function.json" \
+    "UNCOVERED functions"
+
+assert_fail \
+    "missed region" \
+    "$TMP_DIR/fail_missed_region.json" \
+    "UNCOVERED regions"
+
+assert_fail \
+    "uninstrumented expected production file" \
+    "$TMP_DIR/fail_missing_file.json" \
+    "UNINSTRUMENTED production file"
+
+assert_pass \
+    "nightly branch coverage 0 missed" \
+    "$TMP_DIR/pass_nightly_branches.json" \
+    "miss=0)"
+
+assert_fail \
+    "nightly branch coverage 1 missed" \
+    "$TMP_DIR/fail_nightly_branches.json" \
+    "UNCOVERED branches"
+
+echo ""
+echo "All $pass_count coverage-gate self-tests passed."
