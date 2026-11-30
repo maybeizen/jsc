@@ -18,21 +18,46 @@ Requires `cargo-llvm-cov` 0.9.2 (`cargo install cargo-llvm-cov --version 0.9.2 -
 and the `llvm-tools-preview` component (installed via `rust-toolchain.toml`).
 
 ```sh
-scripts/coverage.sh                 # summary table
+scripts/coverage.sh                 # combined workspace summary table
 scripts/coverage.sh --html          # HTML report in target/llvm-cov/html
+cargo llvm-cov --workspace --lib --summary-only
+cargo llvm-cov --workspace --all-targets --json --summary-only
+cargo llvm-cov --workspace --all-targets --lcov --output-path target/llvm-cov/lcov.info
+cargo llvm-cov --workspace --all-targets --summary-only \
+  --fail-uncovered-lines 0 --fail-uncovered-regions 0 --fail-uncovered-functions 0
 ```
+
+Verified Week 1 behavior (`docs/research/week-01/coverage-and-ci.md`):
+- Combined `--workspace --all-targets` collects subprocess profiles via
+  `LLVM_PROFILE_FILE` (`target/jsc-%p-%8m.profraw`), already attributing
+  `crates/cli/tests/cli.rs` execution to `crates/cli/src/main.rs` (3/3 lines,
+  3/3 regions, 1/1 functions).
+- Exact integer `--fail-uncovered-{lines,regions,functions} 0` avoids rounding
+  `99.99%` to `100%` (`GOAL.md` §21); `--json` (`llvm.coverage.json.export`
+  v3.1.0) exposes exact per-file counts for per-crate aggregation.
+- `cargo-llvm-cov 0.9.2` does not provide `--fail-under-branches` or
+  `--fail-uncovered-branches`.
+
+### CI status
+
+GitHub Actions `CI` (`.github/workflows/ci.yml`) is verified green on `dev`
+(`ubuntu-24.04`, LLVM 23 via `apt.llvm.org`, `fmt` + `clippy + test` jobs).
+Adding the CI coverage job, artifact upload, and action SHA pinning is proposed
+in `docs/adr/0008-coverage-and-ci-strategy.md`.
 
 ### Known limitations
 
-- **Branch coverage** with cargo-llvm-cov requires a nightly toolchain
-  (`--branch`). The pinned stable toolchain reports line, function and region
-  coverage only. Remediation (e.g. a separate nightly coverage job) is to be
-  decided in an ADR before the first coverage gate.
-- No `--fail-under` thresholds are set yet: the crates contain no production
-  logic, so percentages are not meaningful. Gates are introduced with the first
-  production code (GOAL.md §21.3).
+- **Branch coverage** with `cargo-llvm-cov` (`--branch`) injects
+  `-Z coverage-options=branch` and fails on pinned stable `1.100.1` with exit
+  status `101` (`error: the option Z is only accepted on the nightly compiler`).
+  The pinned stable toolchain reports line, function, and region coverage only.
+  Remediation (a dedicated pinned-nightly `--branch` CI job vs. documented
+  waiver) is proposed in `docs/adr/0008-coverage-and-ci-strategy.md`.
+- No `--fail-uncovered-*` or `--fail-under-*` thresholds are enforced in CI
+  yet: the library crates contain no production logic. Gates are proposed in
+  `ADR-0008` and activated with the first production code (`GOAL.md` §21.3).
 - Coverage of generated native code is not measured by Rust source coverage;
-  native execution fixtures will cover it (GOAL.md §21.1).
+  native execution fixtures will cover it (`GOAL.md` §21.1).
 
 ## Test directories
 
