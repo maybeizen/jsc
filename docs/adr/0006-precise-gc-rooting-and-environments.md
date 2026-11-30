@@ -98,8 +98,10 @@ Design synthesis is in
   stack object `{ %RootFrameHeader, [N x %JsValue] }`:
   1. Zero-initialize all `N` slots to `TAG_UNDEFINED` (`0`) **before**
      registration.
-  2. Call `njc_rt_push_root_frame(ctx, frame_ptr)` (an external `noinline`
-     `extern "C"` function that links `frame_ptr` onto `ctx.shadow_stack_top`).
+  2. Call `njc_rt_push_root_frame(ctx, frame_ptr, count: u32)` (an external
+     `noinline` `extern "C"` function that initializes both `frame_ptr->prev`
+     and `frame_ptr->count = count` and links `frame_ptr` onto
+     `ctx.shadow_stack_top`).
   3. Before any GC safepoint (allocation, dynamic call, property access,
      coercion, promise/job operation), store every live managed `JsValue` into
      its assigned slot in `frame`.
@@ -173,6 +175,15 @@ Design synthesis is in
     (`rdi, rsi, rdx, rcx, r8, r9`) with zero stack-passed parameters.
   - Because `this_val`, `argv`, and `out` point into rooted caller slots,
     arguments and receiver are GC-safe across callee entry safepoints.
+  - **Callee `env` rooting contract:** `env` is passed as a raw
+    `*mut HeapObjectHeader` register argument and is therefore NOT
+    automatically rooted by the register alone. Both invariants are mandatory:
+    1. **Caller invariant:** Every caller MUST keep the callee `JsFunction`
+       (or its `env` `EnvFrame`) rooted in a caller `RootFrame` / `RootGuard`
+       slot across the entire `JsFnEntry` call.
+    2. **Callee invariant:** Any callee that accesses `env` across a GC
+       safepoint MUST root `env` (tagged as `TAG_HEAP_OBJECT`) in its own
+       `RootFrame` (slot `0`) on entry before the first safepoint.
   - Missing arguments (`i >= argc`) read as `TAG_UNDEFINED`; extra arguments
     are evaluated by the caller in left-to-right order and ignored by the
     callee.

@@ -176,8 +176,11 @@ The following verification checks MUST pass for any emitted native executable
    `DYN (Position-Independent Executable file)`, `Advanced Micro Devices X86-64`.
 3. **Native symbol check:** `nm -n --defined-only <exe>` contains compiled
    native text (`T`) symbols for `main` and generated function entry points.
-4. **No-LLVM / no-JS-engine linkage check:** `ldd <exe>` contains NO `libLLVM`,
-   `libv8`, `libnode`, `libjavascriptcore`, `libmozjs`, or `libquickjs` entries.
+4. **No-LLVM / no-JS-engine linkage check (static):** `readelf -d <exe>`
+   `DT_NEEDED` (`(NEEDED) Shared library: [...]`) entries contain NO `libLLVM`,
+   `libv8`, `libnode`, `libjavascriptcore`, `libmozjs`, or `libquickjs`
+   dependencies. Prefer static `readelf -d` over `ldd` so inspection never
+   invokes the dynamic loader on untrusted artifacts.
 5. **Isolated execution check:** `env -i <exe>` (empty environment, no `PATH`,
    no `LD_LIBRARY_PATH`, no `node`) exits with the expected status and produces
    the expected stdout.

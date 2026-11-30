@@ -39,13 +39,16 @@ established the following constraints:
 3. Passing `--branch` on pinned stable `1.100.1` fails immediately (exit `101`)
    because `cargo-llvm-cov` injects `-Z coverage-options=branch`, which is
    rejected by stable `rustc`.
-4. GitHub Actions `CI` on `ubuntu-24.04` currently passes (`57s` warm / `1m27s`
-   cold), has minimal `contents: read` permissions, and caches Rust builds via
-   `Swatinem/rust-cache@v2`, but currently:
-   - uses mutable action tags (`@v5`, `@v2`) instead of commit SHAs;
-   - fetches and executes unpinned `https://apt.llvm.org/llvm.sh` (installing
-     unused `lldb-23` and `clangd-23`, ~25s per job);
-   - has no coverage job or artifact upload yet.
+4. GitHub Actions `CI` on `ubuntu-24.04` was initially scaffolded with mutable
+   action tags (`@v5`, `@v2`), unpinned `https://apt.llvm.org/llvm.sh`, and no
+   coverage job. In Day 4, `.github/workflows/ci.yml` was hardened with
+   40-character SHA-pinned actions (`actions/checkout`, `Swatinem/rust-cache`,
+   `taiki-e/install-action` for `cargo-llvm-cov@0.9.2`, and
+   `actions/upload-artifact`), explicit minimal `apt.llvm.org` noble-23
+   packages, and a dedicated `coverage` job enforcing the raw-count gate; live
+   GitHub Actions run `46529689244` on `origin/dev` (`b8698c8`) passed all
+   three jobs (`fmt`, `clippy + build + test`, and `coverage (100% raw-count
+   gate)`) in `2m28s` and uploaded `coverage-reports` (`10,898` bytes).
 
 ## Alternatives
 
@@ -95,17 +98,29 @@ established the following constraints:
 ## Decision
 
 1. **Stable coverage baseline and hard gate (`rustc 1.100.1` + `cargo-llvm-cov 0.9.2`):**
-   - `scripts/coverage.sh` (once updated in an implementation batch) runs tests
-     with `--no-report` and emits:
-     - a unit-only summary (`--workspace --lib`),
-     - a combined workspace summary (`--workspace --all-targets`),
-     - machine-readable `llvm.coverage.json.export` (`target/llvm-cov/summary.json`)
-       and LCOV (`target/llvm-cov/lcov.info`) reports.
+   - `scripts/coverage.sh` cleans workspace coverage artifacts via
+     `cargo llvm-cov clean --workspace --locked` before each run (preventing
+     stale `.profraw` contamination across consecutive runs), runs tests once
+     with `--no-report`, and supports:
+     - a unit-test-only report (`./scripts/coverage.sh --unit`, running
+       `--workspace --lib --bins --locked` and emitting
+       `target/llvm-cov/unit-summary.json` in report-only mode),
+     - a combined workspace gate (`./scripts/coverage.sh`, running
+       `--workspace --all-targets --locked` and emitting terminal summary,
+       `target/llvm-cov/summary.json`, and `target/llvm-cov/lcov.info`), and
+     - standalone JSON verification (`./scripts/coverage.sh --check-json <PATH>`).
    - Enforce **exact zero uncovered items** on combined production coverage via
-     `--fail-uncovered-lines 0 --fail-uncovered-regions 0 --fail-uncovered-functions 0`
-     plus a checked-in JSON validator that prints per-crate and workspace
-     metrics (`lines`, `regions`, `functions`, and `branches` when present) and
-     fails if any non-excluded first-party production file has `notcovered > 0`.
+     the embedded Python 3 raw-count validator in `scripts/coverage.sh` (never
+     reading rounded percentages), which prints per-crate and workspace raw
+     integer counts (`lines`, `functions`, `regions`, and `branches` when
+     present), dynamically discovers expected production files under
+     `crates/*/src/**/*.rs` (plus `crates/cli/src/main.rs`), fails on any
+     missing/uninstrumented file or `missed != 0`, and explicitly prints
+     `branches: unavailable (requires nightly toolchain)` when `branches.count == 0`.
+   - `scripts/test-coverage-gate.sh` self-tests the validator against synthetic
+     JSON reports (100% pass, `99.99%` `9999/10000` rejection, missed function,
+     missed region, missing production file, nightly branch 0/1 missed, and
+     Rust char/byte-char literal + lifetime source scanning).
    - Exclude third-party dependencies and test fixture sources from production
      denominators; include all workspace crates (`cli`, `frontend`, `semantics`,
      `ir`, `lowering`, `optimize`, `codegen`, `runtime-abi`, `runtime`,
@@ -138,6 +153,7 @@ established the following constraints:
 
 4. **GitHub Actions CI pipeline structure (`.github/workflows/ci.yml`):**
    - Pin every third-party action (`actions/checkout`, `Swatinem/rust-cache`,
+     `taiki-e/install-action` for `cargo-llvm-cov@0.9.2`, and
      `actions/upload-artifact`) to a full 40-character commit SHA with a
      trailing `# vX.Y.Z` comment. Retain top-level `permissions: { contents: read }`.
    - Replace `wget https://apt.llvm.org/llvm.sh` with explicit `apt.llvm.org`
@@ -146,14 +162,17 @@ established the following constraints:
    - **PR / push checks (fast, required before merge):**
      1. `fmt`: `cargo fmt --all --check`
      2. `check`: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
-        `cargo test --workspace --locked`, and `cargo build --workspace --release --locked`
+        `cargo build --workspace --locked` (debug),
+        `cargo build --workspace --release --locked` (release), and
+        `cargo test --workspace --locked`
         (expanding to debug + release native integration and active-milestone
         conformance subsets as milestones land).
-     3. `coverage`: stable `1.100.1` `cargo-llvm-cov 0.9.2` unit + combined
-        reports, per-crate JSON validation with zero uncovered lines/regions/functions,
-        and artifact upload (`summary.json`, `lcov.info`).
+     3. `coverage`: installs `cargo-llvm-cov@0.9.2` via SHA-pinned
+        `taiki-e/install-action`, runs `./scripts/test-coverage-gate.sh`,
+        `./scripts/coverage.sh --unit`, and `./scripts/coverage.sh`, and
+        uploads `summary.json`, `unit-summary.json`, and `lcov.info` artifacts.
      4. `coverage-branch` (if Option A is approved): pinned-nightly `--branch`
-        JSON check and artifact upload.
+        JSON check via `./scripts/coverage.sh --check-json` and artifact upload.
    - **Scheduled / dedicated CI jobs (added with their respective milestones):**
      extended GC stress tests, sanitizers, Miri (for Rust-only components),
      fuzzing, and periodic mutation testing (`GOAL.md` §13, §21.2, §21.3).
@@ -180,35 +199,43 @@ established the following constraints:
 
 ## Migration
 
-This ADR is `Proposed`; no workflow or script files are modified until accepted.
-Upon acceptance, a dedicated CI/tooling implementation batch will:
+The stable baseline (SHA-pinned `.github/workflows/ci.yml`, minimal LLVM 23 apt
+setup, `scripts/coverage.sh` with embedded Python 3 raw-count validator,
+`scripts/test-coverage-gate.sh`, and `docs/testing.md`) was implemented in Day 4
+and verified green in GitHub Actions run `46529689244` on `origin/dev`
+(`b8698c8`). This ADR remains `Proposed` pending maintainer sign-off on the
+branch-coverage policy (Option A dedicated pinned-nightly `coverage-branch` job
+vs. Option B documented stable-only limitation).
 
-1. Update `.github/workflows/ci.yml` with SHA-pinned actions, minimal LLVM 23
-   apt installation, the `coverage` job (and `coverage-branch` if approved),
-   and artifact uploads.
-2. Update `scripts/coverage.sh` and add the per-crate JSON validator script
-   (exercised by its own tests).
-3. Update `docs/testing.md` and `docs/adr/README.md` to reflect the accepted
-   commands, thresholds, and branch-coverage decision.
+Upon maintainer acceptance:
+
+1. If Option A is approved, add the pinned-nightly `coverage-branch` job
+   (blueprint in `docs/research/week-01/day4-coverage-and-ci.md`) to
+   `.github/workflows/ci.yml`.
+2. Update `docs/adr/0008-coverage-and-ci-strategy.md` and `docs/adr/README.md`
+   to `Accepted` (and record any Option B waiver trigger in `docs/testing.md`
+   if Option B is chosen).
 
 Reversal: CI jobs and `scripts/coverage.sh` flags can be adjusted independently
 without affecting compiler or runtime source code.
 
 ## Tests
 
-- **Local verification (already verified on scaffold):**
-  - `cargo llvm-cov --workspace --all-targets --summary-only --fail-uncovered-lines 0 --fail-uncovered-regions 0 --fail-uncovered-functions 0` exits `0`.
-  - `cargo llvm-cov --workspace --all-targets --json --summary-only` emits valid
-    `llvm.coverage.json.export` v3.1.0 with `notcovered == 0` for lines,
-    regions, and functions.
+- **Verified locally and in CI (run `46529689244`, `origin/dev` `b8698c8`):**
+  - `./scripts/test-coverage-gate.sh` passes all synthetic gate scenarios
+    (100% raw pass, `99.99%` `9999/10000` rejection, missed function/region,
+    uninstrumented `crates/cli/src/main.rs`, nightly 0/1 missed branches, and
+    char/byte-char literal + lifetime source scanning).
+  - `./scripts/coverage.sh --unit` and `./scripts/coverage.sh` clean stale
+    workspace `.profraw` artifacts before running and report exact raw integer
+    counts per crate and workspace (`0` missed lines/functions/regions on
+    combined).
   - `cargo llvm-cov --workspace --all-targets --branch --summary-only` on
     stable `1.100.1` fails with exit `101` (`the option Z is only accepted on
-    the nightly compiler`), falsifying any claim that stable supports `--branch`.
-- **Falsification tests for implementation batch:**
-  - Temporarily introducing a 1-line uncovered branch in a test fixture must
-    cause `--fail-uncovered-lines 0` and the JSON validator to exit non-zero.
-  - Running `crates/cli/tests/cli.rs` under `cargo llvm-cov` must attribute
-    subprocess execution to `crates/cli/src/main.rs` (0 missed lines).
-  - Running the updated GitHub Actions workflow on a PR to `dev` must pass
-    `fmt`, `check`, and `coverage` (plus `coverage-branch` if enabled) and
-    attach `summary.json` and `lcov.info` artifacts.
+    the nightly compiler`), confirming stable does not support `--branch`.
+  - GitHub Actions run `46529689244` on `origin/dev` (`b8698c8`) passed `fmt`,
+    `clippy + build + test`, and `coverage (100% raw-count gate)` and uploaded
+    `coverage-reports` (`summary.json`, `unit-summary.json`, `lcov.info`).
+- **Remaining verification (when Option A is enabled):**
+  - Running `coverage-branch` on a PR to `dev` must enforce
+    `branches missed == 0` via `./scripts/coverage.sh --check-json`.

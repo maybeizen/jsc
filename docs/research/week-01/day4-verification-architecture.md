@@ -29,7 +29,7 @@ LLVM-based compilers (`rustc`, `clang`, LLVM `lit`/`FileCheck`):
 |---|---|---|---|
 | **1. Rust unit tests** | Compiler crates, runtime helpers, test harness itself | `#[cfg(test)]` + `cargo test` + `cargo-llvm-cov` (100.00% raw line/function/region) | Edge cases in error formatting, parser/AST rejection, coercion math, harness timeout/cleanup logic, unreachable-code diagnostics |
 | **2. IR verification** | Custom language IR (`njc-ir`) & LLVM IR (`njc-codegen`) | Custom IR verifier + `Module::verify()` + `PassBuilderOptions::set_verify_each(true)` (ADR 0003) | Malformed CFG terminators, SSA/type mismatches, invalid ABI call signatures, pass-introduced IR corruption before object emission |
-| **3. Object & ELF inspection** | Emitted `.o` relocatable objects & linked native executables | `njc-test-harness::artifacts` (`readelf -h`, `file`, `nm -n --defined-only`, `ldd`) | Wrong ELF class/machine (`ELF64`/`X86-64`), missing PIC/PIE (`REL`/`DYN`), missing exported symbols, or forbidden JS-engine / LLVM dynamic library linkage (`GOAL.md` §2, §11) |
+| **3. Object & ELF inspection** | Emitted `.o` relocatable objects & linked native executables | `njc-test-harness::artifacts` (`readelf -h`, `file`, `nm -n --defined-only`, `readelf -d`) | Wrong ELF class/machine (`ELF64`/`X86-64`), missing PIC/PIE (`REL`/`DYN`), missing exported symbols, or forbidden JS-engine / LLVM `DT_NEEDED` dynamic library linkage (`GOAL.md` §2, §11) without invoking the dynamic loader |
 | **4. End-to-end & differential tests** | Observable behavior of native binaries (debug & `--release`) | `njc-test-harness::runner` + `fixture` + `NodeOracle` (pinned `v26.13.1`) | Miscompilations, LLVM optimization regressions (`O0` vs `O2`), evaluation-order bugs, NaN/`-0` deviations, runtime exit-status mismatches |
 | **5. Conformance & stress** | Normative ECMA-262 2026 subset & GC/memory invariants | Pinned `tc39/test262` runner, GC stress-collect mode, Miri/ASan/UBSan | Subtle spec corner cases, cycle collection bugs, root-lifetime errors across safepoints |
 
@@ -43,7 +43,7 @@ verify generated code paths and debug-vs-release equivalence.
 ## 2. Subprocess execution, pipe draining, and process-group timeout cleanup
 
 Compiler integration and differential tests spawn external processes (`clang`,
-`readelf`, `nm`, `ldd`, `node`, and compiled native executables). Naive
+`readelf`, `nm`, `file`, `node`, and compiled native executables). Naive
 `std::process::Command::output()` has two classic failure modes in compiler
 harnesses:
 
@@ -63,7 +63,7 @@ block and without shell interpolation:
 - **Environment isolation (`EnvMode::Clean` vs `EnvMode::Inherit`):** Native
   generated executables run under `EnvMode::Clean` (`env_clear()`) so they
   cannot accidentally depend on `PATH`, `NODE_PATH`, `LLVM_*`, or host locale
-  settings. Host developer tools (`node`, `readelf`, `nm`, `ldd`, `file`) use
+  settings. Host developer tools (`node`, `readelf`, `nm`, `file`) use
   `EnvMode::Inherit` so `PATH`-based resolution (including `nvm`) works.
   *(Note for Week 2+: when `CARGO_LLVM_COV=1`, clean-env runs of
   coverage-instrumented runtime executables must explicitly forward
@@ -75,12 +75,17 @@ block and without shell interpolation:
 - **Concurrent pipe draining:** `stdout` and `stderr` are piped and drained
   simultaneously on two `std::thread::scope` reader threads while the main
   thread polls `child.try_wait()` against `config.timeout`.
-- **Full process-group termination on timeout:** When `config.timeout` elapses,
-  the harness sends `SIGKILL` to the entire process group (`kill -KILL -<pid>`)
-  in addition to `child.kill()` and `child.wait()`, ensuring every descendant
-  terminates immediately, pipe write-ends close, reader threads join cleanly,
-  and captured partial `stdout`/`stderr` are returned inside
-  `HarnessError::Timeout`.
+- **Full process-group termination on timeout and early exit:** When
+  `config.timeout` elapses, the harness sends `SIGKILL` to the entire process
+  group (`kill -KILL -<pid>`) in addition to `child.kill()` and `child.wait()`.
+  Similarly, when the direct child exits normally (`try_wait` returns
+  `Ok(Some(_))`), `kill -KILL -<pid>` is sent before joining the reader threads
+  so a lingering same-PGID descendant retaining stdout/stderr pipes cannot hang
+  the harness past `config.timeout`.
+  *(Known POSIX limitation: a descendant that explicitly leaves the child's
+  process group via `setsid()` or `setpgid()` cannot be terminated by
+  `kill -KILL -<pid>`; if it retains open stdout/stderr pipe descriptors,
+  reader-thread joins will wait until those descriptors close.)*
 
 ---
 
@@ -91,9 +96,12 @@ establishes a minimal, human-readable fixture specification format in
 `crates/test-harness/src/fixture.rs` (`FixtureSpec`, `ExpectedOutcome`):
 
 - **Declarative headers:** Fixture files carry structured metadata directives
-  for expected termination (exit code or signal), normalized `stdout`, and
-  optional `stderr` substring assertions, separated cleanly from the fixture
-  payload.
+  for expected exit code (`expected_exit`) or compile-time error
+  (`expect_compile_error` / `expected_diagnostic`), exact `stdout` and `stderr`
+  output assertions, timeout, optimization levels, and oracle mode, separated
+  cleanly from the fixture payload. (Signal expectations, `\r\n` normalization,
+  and `stderr` substring matching will be added when Week 2+ differential
+  fixtures require them.)
 - **Current Day 4 scope (strictly pre-JS):** Day 4 validates the harness
   pipeline against **minimal LLVM IR / native ELF spike fixtures** produced by
   `njc-codegen` — **not** JavaScript source compilation (frontend, semantics,

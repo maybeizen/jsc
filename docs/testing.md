@@ -30,15 +30,19 @@ machine code (`GOAL.md` §21.1):
 3. **Native artifact inspection (`njc_test_harness::artifacts`)**: Verifies
    compiled `.o` files (`readelf -h`: `ELF64`, `X86-64`, `REL`) and linked
    executables (`file`, `readelf -h` `DYN`/`EXEC`, `nm -n --defined-only`
-   global `T` symbols, and `ldd` with zero `llvm`, `node`, `v8`,
-   `javascriptcore`, `quickjs`, `spidermonkey`, or `mozjs` linkage).
+   global `T` symbols, and static `readelf -d` `DT_NEEDED` SONAME inspection
+   with zero `llvm`, `node`, `v8`, `javascriptcore`, `quickjs`,
+   `spidermonkey`, or `mozjs` linkage — avoiding `ldd` dynamic-loader
+   execution on untrusted artifacts).
 4. **Isolated native execution (`njc_test_harness::workspace`, `runner`)**:
    Runs compiled executables directly via `Command` (never via a shell), with
    per-test unique `TestWorkspace` directories (optional `preserve_on_drop` for
    failure post-mortems), clean environments (`EnvMode::Clean`), concurrent
    `stdout`/`stderr` draining (preventing pipe deadlocks), and Unix
-   process-group (`process_group(0)`) timeout termination (`SIGKILL` to the
-   entire process group).
+   process-group (`process_group(0)`) termination (`SIGKILL` to the entire
+   process group on both timeout and early child exit; note that descendants
+   calling `setsid()`/`setpgid()` while retaining open pipes are an explicit
+   documented limitation).
 5. **Declarative fixtures (`njc_test_harness::fixture`)**: Line-oriented
    `key = value` `.njc-fixture` files with optional `--- source ---` payloads
    supporting `name`, `expected_exit`, `expected_stdout`, `expected_stderr`,
@@ -75,26 +79,27 @@ Requires `cargo-llvm-cov` 0.9.2 (`cargo install cargo-llvm-cov --version 0.9.2 -
 ./scripts/test-coverage-gate.sh            # controlled 7-case self-test of the raw-count gate
 ```
 
-Verified Day 4 enforcement behavior (`docs/research/week-01/day4-coverage-and-ci.md`):
-- `./scripts/coverage.sh` runs `cargo llvm-cov --workspace --all-targets --locked --no-report`
+Verified Day 4/5 enforcement behavior (`docs/research/week-01/day4-coverage-and-ci.md`, `docs/reviews/week-01-acceptance.md`):
+- `./scripts/coverage.sh` cleans stale `.profraw` files via `cargo llvm-cov clean --workspace --locked`, runs `cargo llvm-cov --workspace --all-targets --locked --no-report`
   once, generates `target/llvm-cov/summary.json` and `target/llvm-cov/lcov.info`,
   and validates **exact raw integer counts** (`missed == 0`, never rounded
   percentages) for `lines`, `functions`, and `regions` across every first-party
   production file in `crates/*/src/**/*.rs` (excluding `tests/` and third-party
-  dependencies).
-- Automatically scans `crates/*/src/**/*.rs` (ignoring comments, string
-  literals, and `#[cfg(test)]` items, plus always requiring
+  dependencies). Current post-fix combined totals: **1745/1745 lines**, **154/154 functions**, **1839/1839 regions** (`miss=0`, `11/11` production files).
+- Automatically scans `crates/*/src/**/*.rs` (ignoring comments, string/char/byte-char
+  literals, and `#[cfg(test)]` items while preserving lifetimes, plus always requiring
   `crates/cli/src/main.rs`) and fails if any expected production file is missing
   or uninstrumented in the coverage JSON.
-- `./scripts/coverage.sh --unit` runs `--workspace --lib --bins --locked`,
+- `./scripts/coverage.sh --unit` cleans stale `.profraw` files, runs `--workspace --lib --bins --locked`,
   writes `target/llvm-cov/unit-summary.json`, and prints per-crate raw counts
   in report-only mode (combined coverage is the hard release gate per
-  `GOAL.md` §21.1).
-- `./scripts/test-coverage-gate.sh` verifies 7 synthetic JSON scenarios in a
+  `GOAL.md` §21.1). Current clean unit-only totals: **1671/1745 lines**, **146/154 functions**, **1761/1839 regions**.
+- `./scripts/test-coverage-gate.sh` verifies **9** synthetic JSON/workspace scenarios in a
   temporary directory: 100% pass + stable branch-unavailable notice, `99.99%`
   (`9999/10000` with `percent: 100.0`) failure, missed function failure, missed
   region failure, missing/uninstrumented `crates/cli/src/main.rs` failure,
-  nightly 0-missed branches pass, and nightly 1-missed branch failure.
+  nightly 0-missed branches pass, nightly 1-missed branch failure, plus Rust
+  char/byte-char literal & lifetime scanner regression tests.
 
 ### CI status
 
@@ -110,10 +115,7 @@ commit SHAs, and minimal LLVM 23 apt packages (`clang-23`, `lld-23`,
   `./scripts/coverage.sh`, and uploads `target/llvm-cov/{summary.json,unit-summary.json,lcov.info}`
   artifacts.
 
-*(Note: CI runs on push/PR; the Day 4 workflow hardening has been verified
-locally via `./scripts/test-coverage-gate.sh`, `./scripts/coverage.sh --unit`,
-`./scripts/coverage.sh`, and structural workflow validation, and will execute
-in GitHub Actions once pushed to `origin/dev`.)*
+GitHub Actions run `46529689244` on `origin/dev` (`b8698c8`, `2026-11-30T22:42:11Z`, `2m28s`) passed all three jobs (`fmt`, `check`, `coverage`) and uploaded `coverage-reports` (`10,898` bytes). Day 5 corrective commits are verified locally on `dev` and await maintainer authorization before pushing to `origin/dev`.
 
 ### Known limitations
 

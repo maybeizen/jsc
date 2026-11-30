@@ -5,23 +5,25 @@ subset of strict-mode JavaScript to native Linux x86-64 executables. See
 [GOAL.md](GOAL.md) for the project charter and [docs/progress.md](docs/progress.md)
 for current status.
 
-> **Status:** day-1 scaffold. No compiler functionality exists yet.
+> **Status:** Week 1 foundation complete — workspace scaffold, architecture ADRs, LLVM 23.1 ELF64 object/linking pipeline (`njc-codegen`), native/differential test harness (`njc-test-harness`), and 100% coverage gate. JavaScript frontend, IR, lowering, and runtime begin in Week 2.
 
 ## Prerequisites
 
 - Rust toolchain pinned by [`rust-toolchain.toml`](rust-toolchain.toml)
   (installed automatically by `rustup`).
 - LLVM **23.1** with `llvm-config` on `PATH` (shared library build is fine).
-- `clang` (future linker driver).
+- `clang` (active native ELF linker driver).
+- GNU `binutils` (`readelf`, `nm`) and `file` (for static ELF artifact verification in tests).
+- Node.js **v26.13.1** on `PATH` (differential test oracle only; never linked into generated executables).
 - Optional: `cargo-llvm-cov` 0.9.2 for coverage (`cargo install cargo-llvm-cov --version 0.9.2 --locked`).
 
 ## Build and test
 
 ```sh
-cargo build --workspace
-cargo test --workspace
+cargo build --workspace --locked
+cargo test --workspace --locked
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 scripts/coverage.sh
 ```
 

@@ -6,7 +6,7 @@ Pinned ECMAScript Test262 conformance test manifests, harness configuration, and
 
 ## Naming Conventions
 
-- Pinned Test262 revision metadata and explicit feature inclusion/exclusion lists (e.g. `test262-pin.txt`, `supported-features.txt`).
+- Pinned Test262 revision metadata and explicit feature inclusion/exclusion lists (e.g. `test262.pin`, `supported-features.txt`).
 
 ## Current Status
 
