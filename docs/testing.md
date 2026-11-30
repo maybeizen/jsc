@@ -1,72 +1,139 @@
 # Testing
 
-See GOAL.md §11 and §21 for the full verification and coverage policy. This
-document records the commands that **currently work**.
+See `GOAL.md` §11 and §21 for the full verification and coverage policy, and
+`docs/research/week-01/day4-verification-architecture.md` and
+`docs/research/week-01/day4-coverage-and-ci.md` for the Day 4 verification and
+coverage design notes. This document records the commands and infrastructure
+that **currently work**.
 
 ## Quick checks
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo build --workspace --release
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --release --locked
 ```
+
+## Verification architecture
+
+NativeJS (`njc`) uses a layered verification architecture (`njc-test-harness` +
+workspace suites) because Rust source coverage never measures LLVM-emitted
+machine code (`GOAL.md` §21.1):
+
+1. **Rust unit tests (`#[cfg(test)]`)**: Exercise internal logic, error
+   formatting, fixture parsing, subprocess timeout/cleanup, ELF validators, and
+   oracle version/sandbox adapters.
+2. **IR & codegen verification**: `njc-codegen` verifies LLVM modules before
+   and between optimization passes (`set_verify_each(true)`) and emits
+   deterministic ELF64 x86-64 objects.
+3. **Native artifact inspection (`njc_test_harness::artifacts`)**: Verifies
+   compiled `.o` files (`readelf -h`: `ELF64`, `X86-64`, `REL`) and linked
+   executables (`file`, `readelf -h` `DYN`/`EXEC`, `nm -n --defined-only`
+   global `T` symbols, and `ldd` with zero `llvm`, `node`, `v8`,
+   `javascriptcore`, `quickjs`, `spidermonkey`, or `mozjs` linkage).
+4. **Isolated native execution (`njc_test_harness::workspace`, `runner`)**:
+   Runs compiled executables directly via `Command` (never via a shell), with
+   per-test unique `TestWorkspace` directories (optional `preserve_on_drop` for
+   failure post-mortems), clean environments (`EnvMode::Clean`), concurrent
+   `stdout`/`stderr` draining (preventing pipe deadlocks), and Unix
+   process-group (`process_group(0)`) timeout termination (`SIGKILL` to the
+   entire process group).
+5. **Declarative fixtures (`njc_test_harness::fixture`)**: Line-oriented
+   `key = value` `.njc-fixture` files with optional `--- source ---` payloads
+   supporting `name`, `expected_exit`, `expected_stdout`, `expected_stderr`,
+   `expect_compile_error`, `expected_diagnostic`, `features`, `timeout_ms`,
+   `opt_level` (`debug` | `release` | `both`), and `oracle` (`none` | `node`).
+6. **Node.js differential oracle (`njc_test_harness::oracle`)**: Testing
+   dependency **only** (`GOAL.md` §2, §11; never linked into `njc` or emitted
+   binaries). `NodeOracle` verifies pinned `node --version` (host `v26.13.1`)
+   and executes strict-mode scripts inside `vm.runInNewContext` with
+   `NO_COLOR=1`, primitive `String(v)` `console.log`, and zero Node/CommonJS
+   globals (`module`, `require`, `exports`, `process`, `Buffer` are
+   `undefined`; top-level `return` is a `SyntaxError`).
+7. **Deferred layers (Week 2+)**:
+   - **Differential JS comparison** (`tests/differential/`): deferred until JS
+     frontend, IR, lowering, and runtime land (Week 3+).
+   - **Conformance (`tc39/test262`)** (`tests/conformance/`): pinned commit SHA
+     acquisition, frontmatter filtering, and strict 5-bucket reporting
+     (`passed`, `failed`, `skipped`, `unsupported`, `harness-error`); deferred
+     until synchronous language & runtime milestones land (Weeks 15–16).
+   - **Stress, property-based testing, fuzzing, and mutation testing**
+     (`tests/stress/`): `proptest`, `cargo-fuzz`, `cargo-mutants`, Miri, and
+     ASan/UBSan are explicitly deferred until Week 2+ compiler/runtime code
+     exists (no speculative dependencies in Week 1).
 
 ## Coverage
 
-Requires `cargo-llvm-cov` 0.9.2 (`cargo install cargo-llvm-cov --version 0.9.2 --locked`)
-and the `llvm-tools-preview` component (installed via `rust-toolchain.toml`).
+Requires `cargo-llvm-cov` 0.9.2 (`cargo install cargo-llvm-cov --version 0.9.2 --locked`),
+`llvm-tools-preview` (installed via `rust-toolchain.toml`), and `python3`.
 
 ```sh
-scripts/coverage.sh                 # combined workspace summary table
-scripts/coverage.sh --html          # HTML report in target/llvm-cov/html
-cargo llvm-cov --workspace --lib --summary-only
-cargo llvm-cov --workspace --all-targets --json --summary-only
-cargo llvm-cov --workspace --all-targets --lcov --output-path target/llvm-cov/lcov.info
-cargo llvm-cov --workspace --all-targets --summary-only \
-  --fail-uncovered-lines 0 --fail-uncovered-regions 0 --fail-uncovered-functions 0
+./scripts/coverage.sh                      # combined workspace coverage + strict 100% raw-count gate
+./scripts/coverage.sh --unit               # unit-test-only (--workspace --lib --bins) report
+./scripts/coverage.sh --check-json <PATH>  # verify an existing llvm-cov JSON export without running cargo
+./scripts/test-coverage-gate.sh            # controlled 7-case self-test of the raw-count gate
 ```
 
-Verified Week 1 behavior (`docs/research/week-01/coverage-and-ci.md`):
-- Combined `--workspace --all-targets` collects subprocess profiles via
-  `LLVM_PROFILE_FILE` (`target/jsc-%p-%8m.profraw`), already attributing
-  `crates/cli/tests/cli.rs` execution to `crates/cli/src/main.rs` (3/3 lines,
-  3/3 regions, 1/1 functions).
-- Exact integer `--fail-uncovered-{lines,regions,functions} 0` avoids rounding
-  `99.99%` to `100%` (`GOAL.md` §21); `--json` (`llvm.coverage.json.export`
-  v3.1.0) exposes exact per-file counts for per-crate aggregation.
-- `cargo-llvm-cov 0.9.2` does not provide `--fail-under-branches` or
-  `--fail-uncovered-branches`.
+Verified Day 4 enforcement behavior (`docs/research/week-01/day4-coverage-and-ci.md`):
+- `./scripts/coverage.sh` runs `cargo llvm-cov --workspace --all-targets --locked --no-report`
+  once, generates `target/llvm-cov/summary.json` and `target/llvm-cov/lcov.info`,
+  and validates **exact raw integer counts** (`missed == 0`, never rounded
+  percentages) for `lines`, `functions`, and `regions` across every first-party
+  production file in `crates/*/src/**/*.rs` (excluding `tests/` and third-party
+  dependencies).
+- Automatically scans `crates/*/src/**/*.rs` (ignoring comments, string
+  literals, and `#[cfg(test)]` items, plus always requiring
+  `crates/cli/src/main.rs`) and fails if any expected production file is missing
+  or uninstrumented in the coverage JSON.
+- `./scripts/coverage.sh --unit` runs `--workspace --lib --bins --locked`,
+  writes `target/llvm-cov/unit-summary.json`, and prints per-crate raw counts
+  in report-only mode (combined coverage is the hard release gate per
+  `GOAL.md` §21.1).
+- `./scripts/test-coverage-gate.sh` verifies 7 synthetic JSON scenarios in a
+  temporary directory: 100% pass + stable branch-unavailable notice, `99.99%`
+  (`9999/10000` with `percent: 100.0`) failure, missed function failure, missed
+  region failure, missing/uninstrumented `crates/cli/src/main.rs` failure,
+  nightly 0-missed branches pass, and nightly 1-missed branch failure.
 
 ### CI status
 
-GitHub Actions `CI` (`.github/workflows/ci.yml`) is verified green on `dev`
-(`ubuntu-24.04`, LLVM 23 via `apt.llvm.org`, `fmt` + `clippy + test` jobs).
-Adding the CI coverage job, artifact upload, and action SHA pinning is proposed
-in `docs/adr/0008-coverage-and-ci-strategy.md`.
+`.github/workflows/ci.yml` defines three jobs on `ubuntu-24.04` with
+`permissions: { contents: read }`, all third-party actions pinned to 40-char
+commit SHAs, and minimal LLVM 23 apt packages (`clang-23`, `lld-23`,
+`llvm-23-dev`, `libpolly-23-dev`, `libzstd-dev`):
+- `fmt`: `cargo fmt --all --check`
+- `check`: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+  debug build, release build, and `cargo test --workspace --locked`
+- `coverage`: installs `cargo-llvm-cov@0.9.2`, runs
+  `./scripts/test-coverage-gate.sh`, `./scripts/coverage.sh --unit`, and
+  `./scripts/coverage.sh`, and uploads `target/llvm-cov/{summary.json,unit-summary.json,lcov.info}`
+  artifacts.
+
+*(Note: CI runs on push/PR; the Day 4 workflow hardening has been verified
+locally via `./scripts/test-coverage-gate.sh`, `./scripts/coverage.sh --unit`,
+`./scripts/coverage.sh`, and structural workflow validation, and will execute
+in GitHub Actions once pushed to `origin/dev`.)*
 
 ### Known limitations
 
-- **Branch coverage** with `cargo-llvm-cov` (`--branch`) injects
-  `-Z coverage-options=branch` and fails on pinned stable `1.100.1` with exit
-  status `101` (`error: the option Z is only accepted on the nightly compiler`).
-  The pinned stable toolchain reports line, function, and region coverage only.
-  Remediation (a dedicated pinned-nightly `--branch` CI job vs. documented
-  waiver) is proposed in `docs/adr/0008-coverage-and-ci-strategy.md`.
-- No `--fail-uncovered-*` or `--fail-under-*` thresholds are enforced in CI
-  yet: the library crates contain no production logic. Gates are proposed in
-  `ADR-0008` and activated with the first production code (`GOAL.md` §21.3).
-- Coverage of generated native code is not measured by Rust source coverage;
-  native execution fixtures will cover it (`GOAL.md` §21.1).
+- **Branch coverage** (`--branch`) injects `-Z coverage-options=branch` and
+  fails on pinned stable `1.100.1` with exit status `101`. On stable Rust,
+  `./scripts/coverage.sh` explicitly prints
+  `branches: unavailable (requires nightly toolchain)` and never claims 100%
+  branch coverage. Whenever branch counts are present (e.g., via the optional
+  pinned-nightly CI job blueprint in `docs/research/week-01/day4-coverage-and-ci.md`),
+  `./scripts/coverage.sh --check-json` automatically enforces `branches missed == 0`.
+- **Generated machine code**: Rust source coverage measures compiler, runtime,
+  and harness Rust code only; native ELF execution fixtures cover emitted
+  x86-64 code paths (`GOAL.md` §21.1).
 
 ## Test directories
 
-| Directory | Purpose |
-|---|---|
-| `tests/fixtures/` | JS input programs and expected outputs |
-| `tests/differential/` | Node.js oracle comparisons (pinned Node version, TBD) |
-| `tests/integration/` | Compile/link/run native executables |
-| `tests/conformance/` | Pinned Test262 subset and manifest |
-| `tests/stress/` | GC and long-running stress tests |
-
-All are empty at the day-1 scaffold.
+| Directory | Purpose | Current Status (Week 1 / Day 4) |
+|---|---|---|
+| `tests/fixtures/` | Declarative `.njc-fixture` specifications | **Active:** `README.md` + 3 Day 3 native LLVM spike fixtures (`day3_exit_42`, `day3_arithmetic`, `day3_branching`) |
+| `tests/integration/` | End-to-end compile/link/ELF/run suites | **Active:** `README.md`; Rust integration harnesses live in `crates/test-harness/tests/native_spike_harness.rs` and `crates/codegen/tests/native_compilation_spike.rs` |
+| `tests/differential/` | Node.js oracle (`v26.13.1`) comparisons | **Deferred (Week 3+):** `README.md` only; `njc_test_harness::oracle` plumbing is ready |
+| `tests/conformance/` | Pinned `tc39/test262` subset & manifests | **Deferred (Weeks 15–16):** `README.md` only; no placeholder compliance numbers |
+| `tests/stress/` | GC stress, sanitizers, and fuzz corpora | **Deferred (Week 2+ / Week 9+):** `README.md` only; no placeholder stress tests |
