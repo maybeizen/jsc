@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -59,6 +59,7 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo build --workspace --release --locked
       - run: cargo test --workspace --locked
+      - run: cargo test --workspace --release --locked --test native_elf_poc --test native_compilation_spike --test native_spike_harness
 
   coverage:
     name: coverage (100% raw-count gate)

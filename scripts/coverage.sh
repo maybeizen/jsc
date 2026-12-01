@@ -480,6 +480,9 @@ if wb_cnt == 0:
             "UNINSTRUMENTED branches: workspace branch total is 0 in --branch mode"
         )
 else:
+    for crate_name in sorted(crate_totals):
+        count, covered, missed = crate_totals[crate_name]["branches"]
+        print(f"{crate_name} branches: {covered}/{count} (miss={missed})")
     print(f"branches: {wb_cov}/{wb_cnt} (miss={wb_mis})")
 
 print(f"expected production files checked: {len(expected_files)} (instrumented in report: {len(prod_files)})")
