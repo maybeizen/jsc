@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use njc_codegen::linker::LINUX_X86_64_INTERPRETER;
+
 use crate::error::HarnessError;
 use crate::runner::{ExecConfig, ExecOutcome, Termination, run_executable};
 
@@ -29,6 +31,8 @@ pub struct ArtifactReport {
     pub nm_output: String,
     /// Standard output from `readelf -d <exe>`.
     pub dynamic_output: String,
+    /// Program interpreter verified by `readelf -lW <exe>`.
+    pub interpreter: String,
     /// Shared library SONAMEs parsed from `DT_NEEDED` entries in `readelf -d`.
     pub needed_libraries: Vec<String>,
 }
@@ -47,11 +51,10 @@ pub fn inspect_object_file(obj_path: &Path) -> Result<String, HarnessError> {
     Ok(readelf_output)
 }
 
-/// Inspects a linked native executable via `file`, `readelf -h`,
-/// `nm -n --defined-only`, and static `readelf -d` (without invoking the
-/// dynamic loader), verifying:
+/// Statically inspects a linked native executable with `file`, `readelf`, and `nm`.
 ///
-/// - `ELF64`, `X86-64`, and `DYN` or `EXEC` ELF type.
+/// - ELF64 x86-64 with ELF type `DYN` and the `DF_1_PIE` flag.
+/// - The glibc program interpreter `/lib64/ld-linux-x86-64.so.2`.
 /// - Every symbol in `expected_symbols` is present as a defined text (`T`) symbol.
 /// - Zero `DT_NEEDED` linkage against LLVM or any JavaScript engine library
 ///   (`llvm`, `node`, `v8`, `javascriptcore`, `quickjs`, `spidermonkey`, `mozjs`).
@@ -81,8 +84,11 @@ fn inspect_native_executable_with_runner(
     let readelf_output = tool_runner("readelf", &["-h", path_str])?;
     let nm_output = tool_runner("nm", &["-n", "--defined-only", path_str])?;
     let dynamic_output = tool_runner("readelf", &["-d", path_str])?;
+    let program_headers = tool_runner("readelf", &["-lW", path_str])?;
 
     validate_executable_readelf(&readelf_output)?;
+    let interpreter = validate_program_interpreter(&program_headers)?;
+    validate_pie_flag(&dynamic_output)?;
     validate_defined_text_symbols(&nm_output, expected_symbols)?;
     let needed_libraries = validate_needed_dependencies(&dynamic_output)?;
 
@@ -91,6 +97,7 @@ fn inspect_native_executable_with_runner(
         readelf_output,
         nm_output,
         dynamic_output,
+        interpreter,
         needed_libraries,
     })
 }
@@ -128,17 +135,17 @@ fn check_tool_outcome(program: &str, outcome: ExecOutcome) -> Result<String, Har
 }
 
 fn validate_object_readelf(readelf_output: &str) -> Result<(), HarnessError> {
-    if !readelf_output.contains("ELF64") {
+    if elf_header_value(readelf_output, "Class:") != Some("ELF64") {
         return Err(HarnessError::ArtifactViolation {
             message: "object file is not ELF64".to_string(),
         });
     }
-    if !readelf_output.contains("X86-64") {
+    if elf_header_value(readelf_output, "Machine:") != Some("Advanced Micro Devices X86-64") {
         return Err(HarnessError::ArtifactViolation {
             message: "object file is not X86-64".to_string(),
         });
     }
-    if !has_elf_type(readelf_output, &["REL"]) {
+    if !has_elf_type(readelf_output, "REL") {
         return Err(HarnessError::ArtifactViolation {
             message: "object file ELF type is not REL (relocatable)".to_string(),
         });
@@ -147,32 +154,61 @@ fn validate_object_readelf(readelf_output: &str) -> Result<(), HarnessError> {
 }
 
 fn validate_executable_readelf(readelf_output: &str) -> Result<(), HarnessError> {
-    if !readelf_output.contains("ELF64") {
+    if elf_header_value(readelf_output, "Class:") != Some("ELF64") {
         return Err(HarnessError::ArtifactViolation {
             message: "executable is not ELF64".to_string(),
         });
     }
-    if !readelf_output.contains("X86-64") {
+    if elf_header_value(readelf_output, "Machine:") != Some("Advanced Micro Devices X86-64") {
         return Err(HarnessError::ArtifactViolation {
             message: "executable is not X86-64".to_string(),
         });
     }
-    if !has_elf_type(readelf_output, &["DYN", "EXEC"]) {
+    if !has_elf_type(readelf_output, "DYN") {
         return Err(HarnessError::ArtifactViolation {
-            message: "executable ELF type is neither DYN nor EXEC".to_string(),
+            message: "executable ELF type is not DYN".to_string(),
         });
     }
     Ok(())
 }
 
-fn has_elf_type(readelf_output: &str, allowed_types: &[&str]) -> bool {
-    readelf_output.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed.strip_prefix("Type:").is_some_and(|rest| {
-            let token = rest.split_whitespace().next();
-            token.is_some_and(|kind| allowed_types.contains(&kind))
-        })
-    })
+fn elf_header_value<'a>(readelf_output: &'a str, field: &str) -> Option<&'a str> {
+    readelf_output
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix(field).map(str::trim))
+}
+
+fn has_elf_type(readelf_output: &str, expected: &str) -> bool {
+    elf_header_value(readelf_output, "Type:").and_then(|value| value.split_whitespace().next())
+        == Some(expected)
+}
+
+fn validate_program_interpreter(program_headers: &str) -> Result<String, HarnessError> {
+    let entries = program_headers
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("[Requesting program interpreter:"));
+    let expected = format!(" {LINUX_X86_64_INTERPRETER}]");
+    if !entries.eq([expected.as_str()]) {
+        return Err(HarnessError::ArtifactViolation {
+            message: format!(
+                "executable must request exactly one interpreter: {LINUX_X86_64_INTERPRETER}"
+            ),
+        });
+    }
+    Ok(LINUX_X86_64_INTERPRETER.to_owned())
+}
+
+fn validate_pie_flag(dynamic_output: &str) -> Result<(), HarnessError> {
+    let has_pie_flag = dynamic_output
+        .lines()
+        .filter_map(|line| line.split_once("(FLAGS_1)"))
+        .any(|(_, flags)| flags.split_whitespace().any(|flag| flag == "PIE"));
+    if !has_pie_flag {
+        return Err(HarnessError::ArtifactViolation {
+            message: "executable lacks the DF_1_PIE flag".to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn validate_defined_text_symbols(

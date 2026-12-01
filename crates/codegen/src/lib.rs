@@ -15,7 +15,7 @@ pub use emit::{
     run_pass_pipeline, verify_module,
 };
 pub use error::CodegenError;
-pub use linker::{LinkConfig, link_executable};
+pub use linker::{LinkConfig, RuntimeArchive, link_executable, link_runtime_executable};
 pub use target::{
     OptLevel, TargetConfig, configure_module, create_target_machine, init_x86_target_once,
     validate_linux_x86_64_triple,

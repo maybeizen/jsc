@@ -3,7 +3,7 @@
 //! Lowers a minimal LLVM IR module (`njc_poc_compute(i64, i64) -> i64` and
 //! `main() -> i32`), emits a Linux x86-64 PIC ELF64 relocatable object file,
 //! links it into a standalone native executable via `clang`, and verifies the
-//! resulting object and binary using `readelf` (`-h`, `-d`), `nm`, and isolated
+//! resulting object and binary using `readelf` (`-h`, `-lW`, `-d`), `nm`, and isolated
 //! (`env_clear`) execution under both Debug (`None`) and Release (`default<O2>`)
 //! profiles.
 
@@ -22,6 +22,8 @@ use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
 };
+use njc_codegen::linker::LINUX_X86_64_INTERPRETER;
+use njc_codegen::{LinkConfig, link_executable};
 
 static INIT_X86_TARGET: Once = Once::new();
 static TEMP_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -60,6 +62,7 @@ impl Drop for TempDir {
 fn run_tool(program: &str, args: &[&str]) -> String {
     let output = Command::new(program)
         .args(args)
+        .env("LC_ALL", "C")
         .output()
         .unwrap_or_else(|err| panic!("failed to invoke `{program}`: {err}"));
     assert!(
@@ -241,19 +244,9 @@ fn build_link_and_verify_poc(
 
     fs::write(&obj_path, obj_buffer.as_slice()).expect("write object file");
 
-    // Link with clang (ADR 0003 §5).
-    let link_output = Command::new("clang")
-        .arg(&obj_path)
-        .arg("-o")
-        .arg(&exe_path)
-        .output()
-        .expect("invoke clang linker driver");
-    assert!(
-        link_output.status.success(),
-        "clang link failed (status={:?})\nstderr:\n{}",
-        link_output.status.code(),
-        String::from_utf8_lossy(&link_output.stderr),
-    );
+    // Link the object with the production linker (ADR 0003 §5).
+    let link_config = LinkConfig::with_clang(vec![obj_path.clone()], exe_path.clone());
+    link_executable(&link_config).expect("link standalone PIE");
 
     // 1. Verify relocatable object ELF header via `readelf -h <obj.o>`.
     let obj_path_str = obj_path.to_str().expect("UTF-8 obj path");
@@ -284,9 +277,15 @@ fn build_link_and_verify_poc(
         "expected X86-64 in exe readelf:\n{exe_readelf}"
     );
     assert!(
-        exe_readelf.contains("DYN") || exe_readelf.contains("EXEC"),
-        "expected DYN or EXEC in exe readelf:\n{exe_readelf}"
+        exe_readelf
+            .lines()
+            .any(|line| line.split_whitespace().take(2).eq(["Type:", "DYN"])),
+        "expected executable ELF type DYN:\n{exe_readelf}"
     );
+    let program_headers = run_tool("readelf", &["-lW", exe_path_str]);
+    assert!(program_headers.contains(&format!(
+        "[Requesting program interpreter: {LINUX_X86_64_INTERPRETER}]"
+    )));
 
     // 3. Verify defined text symbols via `nm -n --defined-only <exe>`.
     let nm_output = run_tool("nm", &["-n", "--defined-only", exe_path_str]);
@@ -344,6 +343,7 @@ fn build_link_and_verify_poc(
 
     println!("=== [{profile_name}] readelf -h poc.o ===\n{obj_readelf}");
     println!("=== [{profile_name}] readelf -h poc ===\n{exe_readelf}");
+    println!("=== [{profile_name}] readelf -lW poc ===\n{program_headers}");
     println!("=== [{profile_name}] nm -n --defined-only poc (filtered) ===");
     for line in nm_output.lines() {
         if line.contains(" main") || line.contains(" njc_poc_compute") {

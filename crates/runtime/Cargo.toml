@@ -7,7 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
+njc-runtime-abi = { path = "../runtime-abi" }
 
 [lints]
 workspace = true

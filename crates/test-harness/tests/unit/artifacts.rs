@@ -11,6 +11,10 @@ use njc_codegen::{
 use super::*;
 use crate::workspace::TestWorkspace;
 
+const VALID_PROGRAM_HEADERS: &str = "  INTERP         0x000318\n      [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]\n";
+const VALID_DYNAMIC: &str = " 0x0000000000000001 (NEEDED) Shared library: [libc.so.6]\n\
+     0x000000006ffffffb (FLAGS_1) Flags: NOW PIE\n";
+
 #[test]
 fn inspection_tools_run_in_the_c_locale() {
     let output = run_tool("printenv", &["LC_ALL"]).expect("inspect child locale");
@@ -60,6 +64,7 @@ fn inspect_object_and_executable_end_to_end() {
     assert!(report.readelf_output.contains("ELF64"));
     assert!(report.nm_output.contains("T main"));
     assert!(!report.dynamic_output.is_empty());
+    assert_eq!(report.interpreter, "/lib64/ld-linux-x86-64.so.2");
     assert!(
         report
             .needed_libraries
@@ -155,13 +160,13 @@ fn run_tool_and_check_tool_outcome_cover_success_exit_signal_and_spawn_error() {
 fn inspect_native_executable_with_runner_propagates_each_failure() {
     let valid_readelf = "Class: ELF64\nType: DYN (Position-Independent Executable file)\nMachine: Advanced Micro Devices X86-64\n";
     let valid_nm = "0000000000001120 T main\n";
-    let valid_dynamic = " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n";
 
     for (fail_tool, fail_flag) in [
         ("file", None),
         ("readelf", Some("-h")),
         ("nm", None),
         ("readelf", Some("-d")),
+        ("readelf", Some("-lW")),
     ] {
         let err =
             inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
@@ -177,6 +182,8 @@ fn inspect_native_executable_with_runner_propagates_each_failure() {
                     Ok(match (tool, args.first().copied()) {
                         ("file", _) => "ELF 64-bit".to_string(),
                         ("readelf", Some("-h")) => valid_readelf.to_string(),
+                        ("readelf", Some("-d")) => VALID_DYNAMIC.to_string(),
+                        ("readelf", Some("-lW")) => VALID_PROGRAM_HEADERS.to_string(),
                         _ => valid_nm.to_string(),
                     })
                 }
@@ -189,7 +196,8 @@ fn inspect_native_executable_with_runner_propagates_each_failure() {
         inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
             Ok(match (tool, args.first().copied()) {
                 ("readelf", Some("-h")) => "Class: ELF32\n".to_string(),
-                ("readelf", Some("-d")) => valid_dynamic.to_string(),
+                ("readelf", Some("-d")) => VALID_DYNAMIC.to_string(),
+                ("readelf", Some("-lW")) => VALID_PROGRAM_HEADERS.to_string(),
                 ("nm", _) => valid_nm.to_string(),
                 _ => "ELF 64-bit".to_string(),
             })
@@ -200,23 +208,36 @@ fn inspect_native_executable_with_runner_propagates_each_failure() {
         HarnessError::ArtifactViolation { .. }
     ));
 
+    for (override_flag, diagnostic) in [("-lW", "exactly one interpreter"), ("-d", "DF_1_PIE")] {
+        let err =
+            inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
+                Ok(match (tool, args.first().copied()) {
+                    ("readelf", Some(flag)) if flag == override_flag => String::new(),
+                    ("readelf", Some("-h")) => valid_readelf.to_string(),
+                    ("readelf", Some("-d")) => VALID_DYNAMIC.to_string(),
+                    ("readelf", Some("-lW")) => VALID_PROGRAM_HEADERS.to_string(),
+                    ("nm", _) => valid_nm.to_string(),
+                    _ => "ELF 64-bit".to_string(),
+                })
+            })
+            .expect_err("incomplete ELF evidence must fail");
+        assert!(err.to_string().contains(diagnostic));
+    }
+
     let bad_dynamic_err =
         inspect_native_executable_with_runner("/fake/exe", &["main"], &mut |tool, args| {
             Ok(match (tool, args.first().copied()) {
                 ("readelf", Some("-h")) => valid_readelf.to_string(),
-                ("readelf", Some("-d")) => {
-                    " 0x0000000000000001 (NEEDED)             Shared library: [libLLVM-23.so]\n"
-                        .to_string()
-                }
+                ("readelf", Some("-d")) => format!(
+                    "{VALID_DYNAMIC} 0x0000000000000001 (NEEDED) Shared library: [libLLVM-23.so]\n"
+                ),
+                ("readelf", Some("-lW")) => VALID_PROGRAM_HEADERS.to_string(),
                 ("nm", _) => valid_nm.to_string(),
                 _ => "ELF 64-bit".to_string(),
             })
         })
         .expect_err("forbidden DT_NEEDED dependency must fail");
-    assert!(matches!(
-        bad_dynamic_err,
-        HarnessError::ArtifactViolation { .. }
-    ));
+    assert!(bad_dynamic_err.to_string().contains("libLLVM-23.so"));
 }
 
 #[test]
@@ -227,7 +248,12 @@ fn validate_object_readelf_checks_all_fields() {
 
     assert!(validate_object_readelf("Class: ELF32\nType: REL\nMachine: X86-64\n").is_err());
     assert!(validate_object_readelf("Class: ELF64\nType: REL\nMachine: AArch64\n").is_err());
-    assert!(validate_object_readelf("Class: ELF64\nType: DYN\nMachine: X86-64\n").is_err());
+    assert!(
+        validate_object_readelf(
+            "Class: ELF64\nType: DYN\nMachine: Advanced Micro Devices X86-64\n"
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -236,11 +262,46 @@ fn validate_executable_readelf_checks_all_fields() {
     let valid_exec =
         "Class: ELF64\nType: EXEC (Executable file)\nMachine: Advanced Micro Devices X86-64\n";
     assert!(validate_executable_readelf(valid_dyn).is_ok());
-    assert!(validate_executable_readelf(valid_exec).is_ok());
+    assert!(validate_executable_readelf(valid_exec).is_err());
 
     assert!(validate_executable_readelf("Class: ELF32\nType: DYN\nMachine: X86-64\n").is_err());
     assert!(validate_executable_readelf("Class: ELF64\nType: DYN\nMachine: ARM\n").is_err());
-    assert!(validate_executable_readelf("Class: ELF64\nType: REL\nMachine: X86-64\n").is_err());
+    assert!(
+        validate_executable_readelf(
+            "Class: ELF64\nType: REL\nMachine: Advanced Micro Devices X86-64\n"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn validate_program_interpreter_requires_one_approved_loader() {
+    assert_eq!(
+        validate_program_interpreter(VALID_PROGRAM_HEADERS).expect("approved interpreter"),
+        "/lib64/ld-linux-x86-64.so.2"
+    );
+    for invalid in [
+        "  LOAD\n".to_string(),
+        "  [Requesting program interpreter: /lib/ld-musl-x86_64.so.1]\n".to_string(),
+        "  [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2\n".to_string(),
+        format!("{VALID_PROGRAM_HEADERS}{VALID_PROGRAM_HEADERS}"),
+    ] {
+        let err = validate_program_interpreter(&invalid).expect_err("interpreter must fail");
+        assert!(err.to_string().contains("exactly one interpreter"));
+    }
+}
+
+#[test]
+fn validate_pie_flag_requires_exact_dynamic_flag() {
+    assert!(validate_pie_flag(VALID_DYNAMIC).is_ok());
+    for invalid in [
+        "  0x000000006ffffffb (FLAGS_1) Flags: NOW\n",
+        "  0x000000006ffffffb (FLAGS_1) Flags: PIE_OTHER\n",
+        "  0x0000000000000001 (NEEDED)  Shared library: [PIE]\n",
+    ] {
+        let err = validate_pie_flag(invalid).expect_err("missing PIE flag must fail");
+        assert!(err.to_string().contains("DF_1_PIE"));
+    }
 }
 
 #[test]

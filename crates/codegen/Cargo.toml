@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 inkwell.workspace = true
+njc-runtime-abi = { path = "../runtime-abi" }
 
 [lints]
 workspace = true

@@ -53,6 +53,13 @@ pub enum CodegenError {
     },
     /// Linking was requested with an empty list of input object files.
     EmptyObjectList,
+    /// A runtime or profiler input could not be read as a regular static archive.
+    InvalidRuntimeArchive {
+        /// Archive path supplied for the current link.
+        path: PathBuf,
+        /// Why the input could not be used.
+        source: std::io::Error,
+    },
     /// Spawning the configured linker driver process failed.
     LinkerSpawn {
         /// The linker executable path or program name.
@@ -105,6 +112,9 @@ impl fmt::Display for CodegenError {
             Self::EmptyObjectList => {
                 write!(f, "cannot link executable with no input object files")
             }
+            Self::InvalidRuntimeArchive { path, source } => {
+                write!(f, "invalid runtime archive `{}`: {source}", path.display())
+            }
             Self::LinkerSpawn { linker, source } => {
                 write!(
                     f,
@@ -131,7 +141,9 @@ impl fmt::Display for CodegenError {
 impl Error for CodegenError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::OutputWrite { source, .. } | Self::LinkerSpawn { source, .. } => Some(source),
+            Self::OutputWrite { source, .. }
+            | Self::InvalidRuntimeArchive { source, .. }
+            | Self::LinkerSpawn { source, .. } => Some(source),
             Self::UnsupportedTargetTriple { .. }
             | Self::TargetLookup { .. }
             | Self::ModuleVerification { .. }

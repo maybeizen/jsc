@@ -384,6 +384,7 @@ name = "njc-codegen"
 version = "0.0.0"
 dependencies = [
  "inkwell",
+ "njc-runtime-abi",
 ]
 
 [[package]]
@@ -414,6 +415,9 @@ version = "0.0.0"
 [[package]]
 name = "njc-runtime"
 version = "0.0.0"
+dependencies = [
+ "njc-runtime-abi",
+]
 
 [[package]]
 name = "njc-runtime-abi"
@@ -429,6 +433,7 @@ version = "0.0.0"
 dependencies = [
  "inkwell",
  "njc-codegen",
+ "njc-runtime-abi",
 ]
 
 [[package]]

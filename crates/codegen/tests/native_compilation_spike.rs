@@ -3,7 +3,7 @@
 //! Exercises the `njc_codegen` public API across Debug (`OptimizationLevel::None`)
 //! and Release (`default<O2>`) profiles, verifying:
 //! 1. Initial exit-42 program (`add i32 20, 22`) with `file`, `readelf` (`-h`,
-//!    `-d`), `nm`, `objdump`, and clean-environment (`env_clear`) execution.
+//!    `-lW`, `-d`), `nm`, `objdump`, and clean-environment (`env_clear`) execution.
 //! 2. Integer arithmetic (`add`, `sub`, `mul`, `sdiv`, `srem`) equivalence across
 //!    Debug and Release.
 //! 3. Helper function definition & invocation (`External` linkage + `noinline`)
@@ -26,6 +26,7 @@ use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::values::FunctionValue;
 use inkwell::{IntPredicate, OptimizationLevel};
+use njc_codegen::linker::LINUX_X86_64_INTERPRETER;
 use njc_codegen::{
     CodegenError, LinkConfig, OptLevel, TargetConfig, compile_module_to_object, configure_module,
     create_target_machine, emit_object_bytes, emit_object_file, init_x86_target_once,
@@ -63,6 +64,7 @@ impl Drop for TempDir {
 fn run_tool(program: &str, args: &[&str]) -> String {
     let output = Command::new(program)
         .args(args)
+        .env("LC_ALL", "C")
         .output()
         .unwrap_or_else(|err| panic!("failed to invoke `{program}`: {err}"));
     assert!(
@@ -168,9 +170,15 @@ fn assert_elf_object_and_executable(obj_path: &Path, exe_path: &Path, expected_s
     assert!(
         exe_readelf.contains("ELF64")
             && exe_readelf.contains("X86-64")
-            && (exe_readelf.contains("DYN") || exe_readelf.contains("EXEC")),
+            && exe_readelf
+                .lines()
+                .any(|line| line.split_whitespace().take(2).eq(["Type:", "DYN"])),
         "unexpected `readelf -h` for executable:\n{exe_readelf}"
     );
+    let program_headers = run_tool("readelf", &["-lW", exe_str]);
+    assert!(program_headers.contains(&format!(
+        "[Requesting program interpreter: {LINUX_X86_64_INTERPRETER}]"
+    )));
 
     // 3. `nm -n --defined-only` native text symbols.
     let nm_output = run_tool("nm", &["-n", "--defined-only", exe_str]);

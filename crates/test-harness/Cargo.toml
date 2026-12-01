@@ -12,6 +12,7 @@ njc-codegen = { path = "../codegen" }
 
 [dev-dependencies]
 inkwell.workspace = true
+njc-runtime-abi = { path = "../runtime-abi" }
 
 [lints]
 workspace = true
