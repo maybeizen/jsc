@@ -5,8 +5,7 @@
 - **Date:** 2026-11-30
 - **Week:** 1 (Day 6 closeout).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
-- **Week 1 gate:** Local verification passed. Remote verification is tracked in the
-  [Day 6 closeout](reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30).
+- **Week 1 gate:** Accepted. The [Day 6 closeout](reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30) records clean-worktree and GitHub Actions evidence.
 - **Weeks 1–2 gate:** Requires a native JavaScript arithmetic and print slice
   after explicit Week 2 authorization.
 
@@ -111,5 +110,4 @@
 
 ## Next authorized tasks
 
-Finish Week 1 remote verification and record the outcome. Keep Week 2
-implementation paused until explicit maintainer authorization.
+Week 1 is closed. Wait for explicit maintainer authorization to start Week 2.

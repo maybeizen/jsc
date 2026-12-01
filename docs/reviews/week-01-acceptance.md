@@ -266,9 +266,9 @@ Committed locally on `dev` in 5 logical Conventional Commits (unpushed):
 
 ## 17. Day 6 closeout — 2026-11-30
 
-**Status: local gates passed.** This section records Day 6 evidence while
-preserving the Day 5 audit above. The remaining acceptance condition is
-verification of both the push and manual nightly GitHub Actions runs.
+**Status: Week 1 accepted.** This section records Day 6 evidence while
+preserving the Day 5 audit above. The corrected baseline passed clean-worktree
+verification and both push and manual nightly GitHub Actions runs.
 
 ### Decisions and corrective work
 
@@ -345,3 +345,22 @@ and uploaded [coverage-branch-reports](https://github.com/maybeizen/jsc/actions/
 Both stable coverage jobs hit the 5-second `nm` deadline while inspecting
 a test ELF. Artifact inspection now has a 20-second per-tool deadline.
 Other subprocess deadlines are defined by their callers.
+
+### Accepted CI baseline
+
+GitHub Actions verified `ed822166856e76779a99b00ade75acd36c8a4224`
+on `origin/dev` on 2026-11-30 (America/Indianapolis).
+
+| Event | Workflow run | Jobs | Coverage artifacts |
+|---|---|---|---|
+| Push | [46558199088](https://github.com/maybeizen/jsc/actions/runs/46558199088) | Formatting, Clippy/build/test, stable coverage passed. The manual-only job was skipped. | [coverage-reports](https://github.com/maybeizen/jsc/actions/runs/46558199088/artifacts/15443604782) (8,494 bytes) |
+| Manual dispatch | [46558197254](https://github.com/maybeizen/jsc/actions/runs/46558197254) | Formatting, Clippy/build/test, stable coverage, pinned-nightly branch coverage passed. | [coverage-reports](https://github.com/maybeizen/jsc/actions/runs/46558197254/artifacts/15443583646) (8,495 bytes) and [coverage-branch-reports](https://github.com/maybeizen/jsc/actions/runs/46558197254/artifacts/15444083777) (8,183 bytes) |
+
+Downloaded the push stable and manual nightly reports. The unit, combined,
+and branch summaries matched local raw counts for all 11 production files,
+and both LCOV exports were present. The pushes fast-forwarded `origin/dev`
+after a clean-tree, committed-file, and Gitleaks review.
+
+Week 2 remains paused until explicit maintainer authorization. At that
+point, activate automatic nightly branch verification per ADR 0008 and
+address the deferred ABI and linking checks at their scheduled milestones.
