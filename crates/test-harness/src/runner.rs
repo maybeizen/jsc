@@ -214,7 +214,7 @@ fn read_pipe_to_string(mut pipe: impl Read) -> String {
 
 fn kill_process_group_by_id(pgid: u32) {
     let _ = Command::new("kill")
-        .args(["-KILL", &format!("-{pgid}")])
+        .args(["-KILL", "--", &format!("-{pgid}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -1,6 +1,33 @@
 use super::*;
 use crate::workspace::TestWorkspace;
 
+fn assert_descendant_terminated(pid_file: &std::path::Path) {
+    let pid: u32 = std::fs::read_to_string(pid_file)
+        .expect("descendant pid file written")
+        .trim()
+        .parse()
+        .expect("descendant pid");
+    let proc_stat = format!("/proc/{pid}/stat");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match std::fs::read_to_string(&proc_stat) {
+            Ok(stat) => {
+                let (_, fields) = stat.rsplit_once(") ").expect("process stat fields");
+                if matches!(fields.as_bytes().first(), Some(b'Z' | b'X')) {
+                    return;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) => panic!("could not read {proc_stat}: {err}"),
+        }
+        assert!(
+            Instant::now() < deadline,
+            "descendant {pid} is still running"
+        );
+        std::thread::sleep(POLL_INTERVAL);
+    }
+}
+
 #[test]
 fn exec_config_helpers_set_expected_defaults() {
     let clean = ExecConfig::clean("/bin/true");
@@ -106,7 +133,9 @@ fn run_executable_timeout_kills_process_and_descendants() {
     ];
     cfg.timeout = Duration::from_millis(450);
 
+    let start = Instant::now();
     let err = run_executable(&cfg).expect_err("sleeping process must time out");
+    let elapsed = start.elapsed();
     assert!(matches!(
         err,
         HarnessError::Timeout {
@@ -119,24 +148,11 @@ fn run_executable_timeout_kills_process_and_descendants() {
             && stderr.contains("before_err")
     ));
 
-    let pid_text = std::fs::read_to_string(&pid_file).expect("descendant pid file written");
-    let descendant_pid = pid_text.trim();
     assert!(
-        !descendant_pid.is_empty(),
-        "descendant pid should have been recorded"
+        elapsed < Duration::from_secs(3),
+        "timeout should not block on descendant pipes (elapsed: {elapsed:?})"
     );
-
-    std::thread::sleep(Duration::from_millis(20));
-    let status = Command::new("kill")
-        .args(["-0", descendant_pid])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("invoke kill -0");
-    assert!(
-        !status.success(),
-        "descendant process {descendant_pid} must be terminated on timeout"
-    );
+    assert_descendant_terminated(&pid_file);
 }
 
 #[test]
@@ -165,24 +181,7 @@ fn run_executable_kills_same_pgid_descendant_after_early_child_exit() {
         "early child exit should not block on descendant stdout pipe (elapsed: {elapsed:?})"
     );
 
-    let pid_text = std::fs::read_to_string(&pid_file).expect("descendant pid file written");
-    let descendant_pid = pid_text.trim();
-    assert!(
-        !descendant_pid.is_empty(),
-        "descendant pid should have been recorded"
-    );
-
-    std::thread::sleep(Duration::from_millis(20));
-    let status = Command::new("kill")
-        .args(["-0", descendant_pid])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("invoke kill -0");
-    assert!(
-        !status.success(),
-        "same-pgid descendant {descendant_pid} must be terminated after child exits"
-    );
+    assert_descendant_terminated(&pid_file);
 }
 
 #[test]
