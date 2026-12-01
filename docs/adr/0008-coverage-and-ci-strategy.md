@@ -215,5 +215,6 @@ The Week 2 activation checklist is part of the decision above.
 ## Verification
 
 The [testing guide](../testing.md) lists the coverage commands. The
-[Day 6 research note](../research/week-01/day6-coverage-and-ci.md) records
-raw stable and nightly counts, coverage-gate self-tests, and repeated runs.
+[Day 6 branch-coverage research note](../research/week-01/day6-branch-coverage.md)
+records raw stable-vs-nightly counts, coverage-gate self-tests, repeated-run
+integrity checks, and what is verified locally vs. unverified remotely.

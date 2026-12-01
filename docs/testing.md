@@ -95,9 +95,9 @@ gate. Source files under `crates/*/src/` define the production scope. Private
 unit tests remain child modules of their production modules and live under
 `crates/*/tests/unit/` so LLVM exports keep their counts outside production
 totals. The stable report displays `branches: unavailable (requires nightly toolchain)`.
-The nightly pin is `nightly-2026-11-25`. See
-[Day 6 coverage measurements](research/week-01/day6-coverage-and-ci.md) for raw
-counts, toolchain details, and the integration-only paths.
+The nightly pin is `nightly-2026-11-25` in `scripts/coverage-nightly.pin`. See
+[Day 6 branch-coverage measurements](research/week-01/day6-branch-coverage.md) for raw
+counts, toolchain details, and missed-branch analysis.
 
 To validate an existing LLVM JSON export from the current checkout, use
 `./scripts/coverage.sh --check-json PATH`. Add `--branch` to require a
@@ -114,10 +114,13 @@ artifact contains the unit and combined summaries and the combined LCOV report.
 Only newer runs for the same PR cancel earlier runs. Pushes and manual runs
 use their own concurrency groups.
 
-The Week 1 nightly job runs on manual `workflow_dispatch` only and uploads
-`coverage-branch-reports`. After maintainer authorization for Week 2, remove
-the job's workflow-dispatch condition and verify the nightly gate on a PR to
-`dev`, as described in [ADR 0008](adr/0008-coverage-and-ci-strategy.md).
+The Week 1 nightly job (`coverage-branch`) runs on manual `workflow_dispatch` only and uploads
+`coverage-branch-reports`. Day 6 `.github/workflows/ci.yml` changes are validated
+locally with `actionlint` 1.7.12 and `pyyaml`, and remain **unverified remotely**
+until pushed and dispatched. After maintainer authorization for Week 2, remove
+the job's `if: github.event_name == 'workflow_dispatch'` condition and verify the
+nightly gate on a PR to `dev`, as described in
+[ADR 0008](adr/0008-coverage-and-ci-strategy.md).
 
 Rust coverage measures the compiler and harness. Native execution fixtures
 verify the generated x86-64 instructions and observable results.

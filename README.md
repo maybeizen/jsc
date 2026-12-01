@@ -1,23 +1,54 @@
 # NativeJS (`njc`) — Native JavaScript Compiler
 
-**NativeJS** (`njc`) is an experimental ahead-of-time compiler from a documented
-subset of strict-mode JavaScript to native Linux x86-64 executables. See
-[GOAL.md](GOAL.md) for the project charter and [docs/progress.md](docs/progress.md)
-for current status.
+**NativeJS** (`njc`) is an experimental ahead-of-time (AOT) compiler that translates standard strict-mode JavaScript into standalone native Linux x86-64 executables.
 
-> **Status:** Week 1 foundation complete — workspace scaffold, architecture ADRs, LLVM 23.1 ELF64 object/linking pipeline (`njc-codegen`), native/differential test harness (`njc-test-harness`), and 100% coverage gate. JavaScript frontend, IR, lowering, and runtime begin in Week 2.
+> **AI Experiment Notice:** This project is primarily an experiment with AI-assisted software engineering. AI tools are heavily used throughout its development—including architecture design, documentation, implementation, and testing.
+
+## What Is the Goal?
+
+The goal of NativeJS is to explore compiling ordinary JavaScript directly to native machine code—**without** bundling V8, SpiderMonkey, JavaScriptCore, QuickJS, or Node.js into the resulting binary.
+
+Specifically, the project aims to:
+- Accept **standard strict-mode JavaScript** (no custom dialect or mandatory type annotations).
+- Preserve **ECMAScript observable semantics** for supported features (primitives, closures, objects, arrays, strings, promises, `async`/`await`, and garbage collection).
+- Produce **standalone native Linux x86-64 binaries** linked against a small custom runtime written in Rust.
+- Prioritize **correctness and a working end-to-end pipeline** over feature count.
+
+For the full engineering charter and target scope, see [GOAL.md](GOAL.md).
+
+## How It's Built
+
+NativeJS is structured as a modular **Rust** Cargo workspace that compiles JavaScript through a multi-stage pipeline:
+
+```text
+JavaScript Source
+  └─▶ Oxc Parser (syntax & source spans)
+        └─▶ Semantics & Custom IR (scopes, captures, control flow)
+              └─▶ LLVM 23.1 via Inkwell (optimization & x86-64 object emission)
+                    └─▶ clang Linker + Custom Rust Runtime (njc-runtime)
+                          └─▶ Standalone Linux x86-64 Executable
+```
+
+Key technology choices:
+- **Parser:** [Oxc](https://oxc.rs/) (`oxc_parser`) for fast, spec-compliant JavaScript parsing.
+- **Backend:** **LLVM 23.1** via [Inkwell](https://github.com/TheDan64/inkwell) targeting the Linux x86-64 SysV ABI, with `clang` as the native ELF linker driver.
+- **Custom Runtime:** Written in Rust (`njc-runtime` and `njc-runtime-abi`), communicating with compiled JS code across a documented C-compatible ABI.
+- **Verification:** A dedicated test harness (`njc-test-harness`) that validates generated ELF binaries (`readelf`, `nm`, `file`) and uses **Node.js** strictly as a differential test oracle—never linked into compiled programs.
+
+## Current Status
+
+NativeJS is in **early active development** (see [docs/progress.md](docs/progress.md) for detailed logs). The workspace scaffold, architecture decision records (ADRs), LLVM 23.1 ELF64 object/linking pipeline, initial runtime ABI/static linking, native test harness, and 100% coverage gate are in place. The JavaScript frontend, custom IR, lowering, and full runtime are being built out next.
 
 ## Prerequisites
 
-- Rust toolchain pinned by [`rust-toolchain.toml`](rust-toolchain.toml)
-  (installed automatically by `rustup`).
-- LLVM **23.1** with `llvm-config` on `PATH` (shared library build is fine).
-- `clang` (active native ELF linker driver).
-- GNU `binutils` (`readelf`, `nm`) and `file` (for static ELF artifact verification in tests).
-- Node.js **v26.13.1** on `PATH` (differential test oracle only; never linked into generated executables).
-- Optional: `cargo-llvm-cov` 0.9.2 for coverage (`cargo install cargo-llvm-cov --version 0.9.2 --locked`).
+- **Rust toolchain** pinned by [`rust-toolchain.toml`](rust-toolchain.toml) (installed automatically by `rustup`).
+- **LLVM 23.1** with `llvm-config` on `PATH` (shared library build is fine).
+- **`clang`** (native ELF linker driver).
+- **GNU `binutils`** (`readelf`, `nm`) and **`file`** (for static ELF artifact verification in tests).
+- **Node.js v26.13.1** on `PATH` (used only as a differential test oracle; never linked into generated executables).
+- *Optional:* `cargo-llvm-cov` `0.9.2` for coverage checks (`cargo install cargo-llvm-cov --version 0.9.2 --locked`).
 
-## Build and test
+## Build and Test
 
 ```sh
 cargo build --workspace --locked
@@ -27,16 +58,16 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 scripts/coverage.sh
 ```
 
-See [docs/testing.md](docs/testing.md) for details.
+See [docs/testing.md](docs/testing.md) for more details on the test suite and coverage gate.
 
-## Layout
+## Repository Layout
 
 ```text
-crates/      compiler, runtime and tooling crates (see GOAL.md §5)
-tests/       fixtures, differential, integration, conformance, stress
-docs/        architecture, ADRs, research notes, compatibility matrix
-examples/    example programs
-scripts/     developer scripts
+crates/      Compiler, runtime, and tooling crates (see GOAL.md §5)
+tests/       Fixtures, differential, integration, conformance, and stress tests
+docs/        Architecture notes, ADRs, progress logs, and testing docs
+examples/    Example JavaScript programs
+scripts/     Developer and CI helper scripts
 ```
 
 ## License
