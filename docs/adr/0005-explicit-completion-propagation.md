@@ -1,6 +1,6 @@
 # ADR 0005: Explicit Completion and Exception Propagation
 
-- **Status:** Accepted (provisional elements: Week 2 test-only FFI panic hook verification)
+- **Status:** Accepted (Day 8 generated-frame panic boundary verified)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi owner (single owner per GOAL.md §14, §19.3)
 
@@ -149,10 +149,13 @@ Analysis is recorded in
      - (d) Panic in `Drop` during unwind aborts (`panic in a destructor during cleanup`, exit `134`).
      - (e) Borrowing `&mut` state across `catch_unwind` requires
        `AssertUnwindSafe` (`E0277`).
-   - **Unverified until Week 2:** End-to-end verification with a test-only FFI
-     hook that panics inside `extern "C"` when called from an Inkwell-generated
-     frame, asserting process exit status `3` and zero unwinding through the
-     generated frame.
+   - **Day 8 verification:** A test-only C ABI function catches a Rust panic
+     in its Rust body. The native LLVM caller receives status 3 and returns
+     it to the host, without unwinding across the C ABI. Both generated
+     codegen profiles exit 3 and produce the expected diagnostic. The
+     production archive exports no verification trigger.
+     [Day 8 evidence](../research/week-02/day8-runtime-abi-and-linking.md)
+
 
 5. **Process exit status contract:**
 

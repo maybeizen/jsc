@@ -3,7 +3,7 @@
 ## Current state
 
 - **Date:** 2026-12-01
-- **Week:** 1 (Day 7 handover and stabilization).
+- **Week:** 2 (Day 8 runtime ABI and native static linking complete).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
   checkout and both exact-SHA GitHub Actions workflows.
@@ -114,10 +114,23 @@
   batch should prove the SysV ABI and Rust archive linkage, including
   coverage profile collection from the emitted ELF subprocess.
 
+## Day 8 runtime ABI and static linking
+
+- The version 1 C ABI, 16-byte value layout, completion codes, static
+  runtime archive and panic boundary are implemented.
+- Generated LLVM objects call Rust and run after removing the archive and
+  build workspace. The tests verify a GNU/glibc PIE, exact tagged-value
+  payloads, startup version rejection, and fatal status 3 after a caught
+  panic. Both pinned toolchains collect coverage through the native ELF.
+- The clean worktree passed 93 workspace tests, 19 release-profile native
+  tests, and 20 gate self-tests. Combined coverage was 1125/1125 lines,
+  132/132 functions, 1046/1046 regions, and 116/116 nightly branches.
+  [Day 8 verification](research/week-02/day8-runtime-abi-and-linking.md)
+
 ## Deferred work
 
-- Week 2 ABI verification of the 16-byte value, unwind-enabled static runtime
-  linkage, fatal FFI panic propagation, and coverage profile-runtime linkage.
+- Maintainer confirmation of the empirically verified ABI and GNU linker
+  details, plus runtime installation and packaged discovery for the future CLI.
 - Provisional GC, closure, async, and Test262 plans at their scheduled milestones.
 - Enable the nightly job on PRs and pushes after Week 2 authorization.
 - Revisit the trusted-fixture oracle design before using it for untrusted
@@ -125,4 +138,4 @@
 
 ## Next authorized tasks
 
-Day 7 is closed. Wait for explicit maintainer authorization to begin Day 8.
+Day 8 is complete. Wait for explicit maintainer authorization to begin Day 9.

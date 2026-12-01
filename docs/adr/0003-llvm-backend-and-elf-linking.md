@@ -1,6 +1,6 @@
 # ADR 0003: LLVM backend code generation and ELF linking
 
-- **Status:** Accepted (provisional elements: runtime static-library linkage details until the Week 2 linking spike)
+- **Status:** Accepted (runtime static-library linkage empirically verified on Day 8, pending maintainer confirmation)
 - **Date:** 2026-11-30
 - **Owner:** maintainer (backend/codegen has a single owner per GOAL.md §19.3)
 
@@ -22,8 +22,8 @@ verification are recorded in
 
 ## Alternatives
 
-1. **PIC object emission (`RelocMode::PIC`) + `clang` default PIE linking (chosen).**
-   Matches Linux x86-64 distro defaults (`clang` links PIE by default), works
+1. **PIC object emission (`RelocMode::PIC`) + explicit `clang` PIE linking (chosen).**
+   Matches the approved Linux x86-64 ELF contract, works
    cleanly with both GNU `ld` and `lld` with zero text-relocation warnings, and
    avoids `-no-pie` workarounds.
 2. **Static relocations (`RelocMode::Static`) + `clang -no-pie` (`ET_EXEC`).**
@@ -104,31 +104,26 @@ To preserve ECMAScript `Number` (IEEE-754 binary64) semantics (`GOAL.md` §7.1, 
 
 - Invoke `clang` directly via `std::process::Command::new("clang")` (never via
   a shell).
-- Default invocation for object-only PoC (Week 1):
-  ```text
-  clang <obj.o> -o <output_exe>
-  ```
-- Future invocation with the static runtime archive (`libnjc_runtime.a`, Week 2+):
-  ```text
-  clang <obj.o> <path/to/libnjc_runtime.a> -lgcc_s -lm -lpthread -ldl -o <output_exe>
-  ```
-  Generated object files MUST appear before static archives on the command line
-  so GNU `ld` resolves runtime symbols in a single pass. Because the runtime
-  crate is compiled with `panic = "unwind"` for `std::panic::catch_unwind` at
-  `extern "C"` boundaries (`ADR-0005`), `-lgcc_s` (observed in
-  `rustc --print native-static-libs` in `llvm-object-and-elf.md` §1.5) is
-  required for unwind support; exact static-library flags (`libnjc_runtime.a`,
-  `CARGO_LLVM_COV=1` profile-runtime linkage, `libclang-rt` packaging) are
-  finalized in the Week 2 linking spike.
-- Output executables are standard Linux x86-64 PIE binaries (`ET_DYN` with
-  `PT_INTERP` `/lib64/ld-linux-x86-64.so.2`) linked dynamically against system
-  `libc` only (plus `libm` / `libgcc_s` if required by the static runtime).
-- Generated executables MUST NEVER link `libLLVM*` or any JavaScript engine
-  library (`libnode`, `libv8`, `libjavascriptcore`, `libmozjs`, `libquickjs`).
-- Linker errors MUST capture stderr, return a structured link error, and ensure
-  no stale executable remains at `<output_exe>` (`GOAL.md` §6).
-- `clang`'s default system linker (`ld`) is used by default; `-fuse-ld=lld` may
-  be supported later as an optional configuration flag.
+- Select `--target=x86_64-unknown-linux-gnu -fuse-ld=bfd -pie` and
+  `-Wl,--dynamic-linker=/lib64/ld-linux-x86-64.so.2` explicitly.
+- Pass generated objects first, then the supplied regular `libnjc_runtime.a`,
+  then the matching profiler archive when instrumented. GNU ld requires a
+  definition of the current versioned ABI marker among the link inputs.
+  Startup independently compares the compile-time version with the runtime.
+- Follow the pinned Rust compiler's observed native library order
+  `-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc`. The runtime uses unwind
+  builds for the ADR 0005 boundary. For instrumentation, retain
+  `__llvm_profile_runtime` from the matching Rust-sysroot
+  `libprofiler_builtins-*.rlib`. [Day 8 evidence](../research/week-02/day8-runtime-abi-and-linking.md)
+- Artifacts must be ELF64 x86-64 `ET_DYN` with `DF_1_PIE` and exactly one
+  `PT_INTERP` naming the approved glibc loader. The verified native dynamic
+  dependencies were `libc.so.6`, `libm.so.6`, `libgcc_s.so.1`, and
+  `ld-linux-x86-64.so.2`. LLVM and JavaScript engine dependencies are forbidden.
+- Linker failures retain diagnostics and remove stale output files. The
+  archive selection is explicit. The final compiler CLI owns installation
+  and packaged runtime discovery.
+- LLD is a future option. It rejects the GNU `--require-defined` flag used
+  here, so the Day 8 linker contract uses GNU BFD.
 
 ### 6. Week 1 `elf-poc` Implementation Summary
 
@@ -205,3 +200,12 @@ The following verification checks MUST pass for any emitted native executable
 - **Scope accepted:** Core Linux x86-64 LLVM/ELF backend (`RelocMode::PIC`, `CodeModel::Default`, baseline `"x86-64"`, strict IEEE-754 without fast-math, `write_to_memory_buffer`, `clang` PIE linker driver, static `readelf -d` verification).
 - **Provisional / contingent items:** Runtime static-library linkage details until the Week 2 linking spike (OM4: `libnjc_runtime.a` link flags and unwind library selection per `ADR-0005`, `CARGO_LLVM_COV=1` profile-runtime linkage, and `libclang-rt` apt package requirements in CI).
 - **Evidence:** [`docs/research/week-01/llvm-object-and-elf.md`](../research/week-01/llvm-object-and-elf.md), `crates/codegen`, CI run `46529689244`.
+
+### Day 8 empirical update
+
+The static runtime and profiler inputs were linked and exercised with both
+pinned Rust toolchains and both native codegen profiles. Missing, malformed,
+wrong-architecture, and marker-incompatible inputs have regression checks.
+The explicit GNU link flags and profiler archive selection are recommended
+for maintainer confirmation. The earlier acceptance record remains the
+Week 1 decision. [Day 8 evidence](../research/week-02/day8-runtime-abi-and-linking.md)

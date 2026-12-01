@@ -1,6 +1,6 @@
 # ADR 0004: Value Representation and C-Compatible ABI
 
-- **Status:** Provisionally Accepted (contingent on: Week 2 ABI verification)
+- **Status:** Provisionally Accepted (Day 8 ABI verification passed, maintainer confirmation pending)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi owner (single owner per GOAL.md §14, §19.3)
 
@@ -126,8 +126,7 @@ Research and SysV AMD64 ABI analysis are recorded in
 
 ## Migration
 
-None (initial proposed design). `crates/runtime-abi` currently contains only a
-stub. If NaN-boxing is adopted after v0.1 profiling, `RUNTIME_ABI_VERSION` will
+The ABI v1 layout, constants, and startup signature live in `crates/runtime-abi`. If NaN-boxing is adopted after v0.1 profiling, `RUNTIME_ABI_VERSION` will
 be bumped and `crates/runtime-abi`, `codegen`, `runtime`, and `docs/runtime-abi.md`
 updated together via a superseding ADR.
 
@@ -148,3 +147,13 @@ updated together via a superseding ADR.
 - **Scope accepted:** 16-byte `#[repr(C)]` tagged `JsValue` layout (`tag: u64`, `payload: u64`), tag constants, raw IEEE-754 `NaN` bit preservation, and SysV AMD64 FFI boundary rules (`≤2` by-value `JsValue` parameters after `ctx`).
 - **Provisional / contingent items:** Final acceptance is contingent on Week 2 ABI verification (Inkwell-generated native functions calling Rust `extern "C"` helpers and returning `JsValue` under both debug and `-O2`/`-O3` builds).
 - **Evidence:** [`docs/research/week-01/runtime-abi-gc-async.md`](../research/week-01/runtime-abi-gc-async.md).
+
+### Day 8 empirical update
+
+The generated LLVM fixture called the Rust archive with scalar and tagged
+arguments in debug and optimized builds. Tests checked both halves of direct
+aggregate returns, caller-owned aligned result storage, and a completion
+argument on the stack after the six INTEGER register slots filled. The
+prototype uses the ADR layout and preserves the raw input bit patterns,
+including signed zero and distinct NaNs. Recommended for formal acceptance
+after maintainer review. [Day 8 evidence](../research/week-02/day8-runtime-abi-and-linking.md)
