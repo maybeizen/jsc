@@ -39,7 +39,7 @@ impl TestWorkspace {
     /// Returns [`HarnessError::WorkspaceIo`] if `base` does not exist, is not a
     /// directory, cannot be written to, or all retry attempts collide.
     pub fn new_in(base: &Path, label: &str) -> Result<Self, HarnessError> {
-        Self::new_in_with_seq(base, label, || {
+        Self::new_in_with_seq(base, label, &mut || {
             NEXT_WORKSPACE_ID.fetch_add(1, Ordering::Relaxed)
         })
     }
@@ -47,7 +47,7 @@ impl TestWorkspace {
     fn new_in_with_seq(
         base: &Path,
         label: &str,
-        mut next_seq: impl FnMut() -> u64,
+        next_seq: &mut dyn FnMut() -> u64,
     ) -> Result<Self, HarnessError> {
         let sanitized = sanitize_label(label);
         let pid = std::process::id();

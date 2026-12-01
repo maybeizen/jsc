@@ -150,7 +150,7 @@ fn workspace_new_in_retries_on_already_exists_and_bounds_retries() {
     std::fs::create_dir(parent.path().join(&colliding_name)).expect("precreate colliding dir");
 
     let mut seqs = [0_u64, 1_u64].into_iter();
-    let ws = TestWorkspace::new_in_with_seq(parent.path(), "retry", || {
+    let ws = TestWorkspace::new_in_with_seq(parent.path(), "retry", &mut || {
         seqs.next().expect("two sequence numbers")
     })
     .expect("collision should retry with next sequence");
@@ -159,7 +159,7 @@ fn workspace_new_in_retries_on_already_exists_and_bounds_retries() {
         Some(workspace_dir_name("retry", pid, 1).as_str())
     );
 
-    let exhausted = TestWorkspace::new_in_with_seq(parent.path(), "retry", || 0)
+    let exhausted = TestWorkspace::new_in_with_seq(parent.path(), "retry", &mut || 0)
         .expect_err("exhausting retries must return WorkspaceIo");
     assert!(matches!(
         exhausted,

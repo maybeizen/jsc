@@ -129,19 +129,20 @@ pub fn create_target_machine(config: &TargetConfig) -> Result<TargetMachine, Cod
     validate_linux_x86_64_triple(&config.triple)?;
     init_x86_target_once();
     let triple = TargetTriple::create(&config.triple);
-    let target = target_or_err(Target::from_triple(&triple), &config.triple)?;
-    target_machine_or_err(
-        target.create_target_machine(
-            &triple,
+    target_or_err(Target::from_triple(&triple), &config.triple).and_then(|target| {
+        target_machine_or_err(
+            target.create_target_machine(
+                &triple,
+                &config.cpu,
+                &config.features,
+                config.opt_level.llvm_level(),
+                RelocMode::PIC,
+                CodeModel::Default,
+            ),
+            &config.triple,
             &config.cpu,
-            &config.features,
-            config.opt_level.llvm_level(),
-            RelocMode::PIC,
-            CodeModel::Default,
-        ),
-        &config.triple,
-        &config.cpu,
-    )
+        )
+    })
 }
 
 /// Configures `module` with the target triple and data layout from `target_machine`.
