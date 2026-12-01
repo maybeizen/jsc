@@ -21,6 +21,7 @@ set -euo pipefail
 
 REPO_ROOT="${NJC_COVERAGE_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$REPO_ROOT"
+REPO_ROOT="$PWD"
 
 MODE="combined"
 BRANCH_MODE=0
@@ -272,7 +273,28 @@ def strip_cfg_test_items(cleaned: str) -> str:
     return "".join(result)
 
 
-FN_DEF_RE = re.compile(r"\bfn\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:<[^>]*>)?\s*\(")
+FN_NAME_RE = re.compile(r"\bfn\s+(?:r#)?[^\W\d]\w*\s*(?=[<(])")
+SIGNATURE_TOKEN_RE = re.compile(r"->|[<>(){}\[\];]")
+SIGNATURE_CLOSERS = {"<": ">", "(": ")", "[": "]", "{": "}"}
+FILE_CFG_TEST_RE = re.compile(r"\A(?:\s*#!\[[^\]]*\])*\s*#!\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+
+
+def has_executable_function(src: str) -> bool:
+    """Recognize named functions with bodies, including raw names and nested generic bounds."""
+    for name in FN_NAME_RE.finditer(src):
+        pending = []
+        for match in SIGNATURE_TOKEN_RE.finditer(src, name.end()):
+            token = match.group()
+            if not pending and token in ("{", ";"):
+                if token == "{":
+                    return True
+                break
+            # Ignore '<' comparisons inside const-generic expression blocks.
+            if pending and token == pending[-1]:
+                pending.pop()
+            elif token in SIGNATURE_CLOSERS and not (token == "<" and "}" in pending):
+                pending.append(SIGNATURE_CLOSERS[token])
+    return False
 
 
 def discover_expected_production_files(root: Path) -> set[str]:
@@ -289,8 +311,10 @@ def discover_expected_production_files(root: Path) -> set[str]:
         except OSError:
             continue
         cleaned = strip_rust_comments_and_strings(text)
+        if FILE_CFG_TEST_RE.search(cleaned):
+            continue
         prod_only = strip_cfg_test_items(cleaned)
-        if FN_DEF_RE.search(prod_only):
+        if has_executable_function(prod_only):
             expected.add(rel)
 
     # Always require the CLI entry point if it exists in the workspace.
@@ -511,10 +535,27 @@ if [[ "$MODE" == "check-json" ]]; then
     exit $?
 fi
 
+# Keep generated ELF coverage maps in the same toolchain/profile tree as the
+# Rust test binaries. cargo-llvm-cov discovers the maps by integration target name.
+if [[ "$BRANCH_MODE" -eq 1 ]]; then
+    mkdir -p target/llvm-cov-branch
+    rm -f -- target/llvm-cov-branch/summary.json target/llvm-cov-branch/lcov.info
+    export CARGO_TARGET_DIR="$REPO_ROOT/target/llvm-cov-branch"
+    export CARGO_LLVM_COV_TARGET_DIR="$CARGO_TARGET_DIR/llvm-cov-target"
+else
+    mkdir -p target/llvm-cov
+    export CARGO_LLVM_COV_TARGET_DIR="$REPO_ROOT/target/llvm-cov-target"
+    if [[ "$MODE" == "unit" ]]; then
+        rm -f -- target/llvm-cov/unit-summary.json
+    else
+        rm -f -- target/llvm-cov/summary.json target/llvm-cov/lcov.info
+    fi
+fi
+export CARGO_LLVM_COV_BUILD_DIR="$CARGO_LLVM_COV_TARGET_DIR"
+rm -rf -- "$CARGO_LLVM_COV_TARGET_DIR/debug/njc-native-coverage"
+
 if [[ "$BRANCH_MODE" -eq 1 ]]; then
     NIGHTLY_PIN="$(read_nightly_pin)"
-    mkdir -p target/llvm-cov-branch
-    export CARGO_TARGET_DIR="$REPO_ROOT/target/llvm-cov-branch"
     echo "Running pinned-nightly branch coverage ($NIGHTLY_PIN, --workspace --all-targets --locked --branch)..."
     cargo "+$NIGHTLY_PIN" llvm-cov clean --workspace --locked
     cargo "+$NIGHTLY_PIN" llvm-cov --workspace --all-targets --locked --branch --no-report
@@ -524,8 +565,6 @@ if [[ "$BRANCH_MODE" -eq 1 ]]; then
     verify_coverage_json target/llvm-cov-branch/summary.json "enforce" "1"
     exit $?
 fi
-
-mkdir -p target/llvm-cov
 
 if [[ "$MODE" == "unit" ]]; then
     echo "Running unit-test-only coverage (--workspace --lib --bins --locked)..."

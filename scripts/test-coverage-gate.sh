@@ -233,6 +233,28 @@ write_report(
     "fail_char_literals_missing_lexer.json",
     [make_file_entry(str(consts_src))],
 )
+
+# Both declarations and file-level test code lack production function bodies.
+signature_repo = tmp_dir / "signature_repo"
+signature_sources = {
+    "declarations.rs": "pub trait Clock { fn time(&self) -> u64; }\n",
+    "testing.rs": "#![allow(dead_code)]\n#![cfg(test)]\nfn support() {}\n",
+    "raw.rs": "pub fn r#gen() {}\n",
+    "generic.rs": """
+pub fn collect<T: Iterator<Item = u8>>(input: T) -> Vec<u8> {
+    input.collect()
+}
+""",
+}
+signature_src = signature_repo / "crates" / "runtime" / "src"
+signature_src.mkdir(parents=True)
+for name, source in signature_sources.items():
+    (signature_src / name).write_text(source, encoding="utf-8")
+raw_entry = make_file_entry(str(signature_src / "raw.rs"))
+generic_entry = make_file_entry(str(signature_src / "generic.rs"))
+write_report("pass_signature_discovery.json", [raw_entry, generic_entry])
+write_report("fail_missing_raw_function.json", [generic_entry])
+write_report("fail_missing_nested_generics.json", [raw_entry])
 PYEOF
 
 pass_count=0
@@ -416,6 +438,84 @@ NJC_COVERAGE_REPO_ROOT="$TMP_DIR/char_lit_repo" assert_fail \
     "char/byte-char literals do not hide missing production file" \
     "$TMP_DIR/fail_char_literals_missing_lexer.json" \
     "UNINSTRUMENTED production file missing from coverage JSON: crates/lexer/src/lib.rs"
+
+NJC_COVERAGE_REPO_ROOT="$TMP_DIR/signature_repo" assert_pass \
+    "declarations and test-only files do not enter the gate" \
+    "$TMP_DIR/pass_signature_discovery.json" \
+    "expected production files checked: 2"
+
+NJC_COVERAGE_REPO_ROOT="$TMP_DIR/signature_repo" assert_fail \
+    "raw function names require production coverage" \
+    "$TMP_DIR/fail_missing_raw_function.json" \
+    "UNINSTRUMENTED production file missing from coverage JSON: crates/runtime/src/raw.rs"
+
+NJC_COVERAGE_REPO_ROOT="$TMP_DIR/signature_repo" assert_fail \
+    "nested generic bounds require production coverage" \
+    "$TMP_DIR/fail_missing_nested_generics.json" \
+    "UNINSTRUMENTED production file missing from coverage JSON: crates/runtime/src/generic.rs"
+
+# Simulate cargo failing before report generation without compiling any crates.
+mkdir -p "$TMP_DIR/failing_cargo"
+printf '#!/bin/sh\nexit 73\n' > "$TMP_DIR/failing_cargo/cargo"
+chmod +x "$TMP_DIR/failing_cargo/cargo"
+
+assert_failed_run_clears_artifacts() {
+    local mode="$1"
+    local repo="$TMP_DIR/failed-${mode#--}"
+    local stable_reports="$repo/target/llvm-cov"
+    local branch_reports="$repo/target/llvm-cov-branch"
+    local stable_elf="$repo/target/llvm-cov-target/debug/njc-native-coverage"
+    local branch_elf="$branch_reports/llvm-cov-target/debug/njc-native-coverage"
+    mkdir -p "$repo/scripts" "$stable_reports" "$branch_reports" "$stable_elf" "$branch_elf"
+    cp "$REPO_ROOT/scripts/coverage-nightly.pin" "$repo/scripts/"
+    touch "$stable_reports/"{unit-summary.json,summary.json,lcov.info} \
+        "$branch_reports/"{summary.json,lcov.info} "$stable_elf/native_runtime_abi-a" \
+        "$branch_elf/native_runtime_abi-a"
+
+    local -a args=() removed=() preserved=()
+    case "$mode" in
+        --unit)
+            args=(--unit)
+            removed=("$stable_reports/unit-summary.json" "$stable_elf")
+            preserved=("$stable_reports/"{summary.json,lcov.info} "$branch_reports/"{summary.json,lcov.info} "$branch_elf")
+            ;;
+        --branch)
+            args=(--branch)
+            removed=("$branch_reports/"{summary.json,lcov.info} "$branch_elf")
+            preserved=("$stable_reports/"{unit-summary.json,summary.json,lcov.info} "$stable_elf")
+            ;;
+        combined)
+            removed=("$stable_reports/"{summary.json,lcov.info} "$stable_elf")
+            preserved=("$stable_reports/unit-summary.json" "$branch_reports/"{summary.json,lcov.info} "$branch_elf")
+            ;;
+    esac
+    local status=0 path
+    PATH="$TMP_DIR/failing_cargo:$PATH" NJC_COVERAGE_REPO_ROOT="$repo" \
+        "$COVERAGE_SCRIPT" "${args[@]}" > "$repo/run.log" 2>&1 || status=$?
+    if [[ "$status" -ne 73 ]]; then
+        echo "FAIL [$mode cleanup]: expected simulated cargo failure, got $status" >&2
+        cat "$repo/run.log" >&2
+        exit 1
+    fi
+    for path in "${removed[@]}"; do
+        if [[ -e "$path" ]]; then
+            echo "FAIL [$mode cleanup]: stale artifact remains at $path" >&2
+            exit 1
+        fi
+    done
+    for path in "${preserved[@]}"; do
+        if [[ ! -e "$path" ]]; then
+            echo "FAIL [$mode cleanup]: removed another report mode's artifact at $path" >&2
+            exit 1
+        fi
+    done
+    echo "PASS [$mode cleanup: stale exports and ELF mappings removed before cargo]"
+    pass_count=$((pass_count + 1))
+}
+
+assert_failed_run_clears_artifacts combined
+assert_failed_run_clears_artifacts --unit
+assert_failed_run_clears_artifacts --branch
 
 echo ""
 echo "All $pass_count coverage-gate self-tests passed."
