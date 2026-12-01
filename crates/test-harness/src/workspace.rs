@@ -1,11 +1,12 @@
 //! Isolated temporary workspace directories for native compilation and execution tests.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::HarnessError;
 
 static NEXT_WORKSPACE_ID: AtomicU64 = AtomicU64::new(0);
+const MAX_CREATE_ATTEMPTS: usize = 64;
 
 /// An isolated temporary directory for test artifacts.
 ///
@@ -30,26 +31,47 @@ impl TestWorkspace {
 
     /// Creates a new isolated workspace directory inside `base`.
     ///
+    /// Retries with the next sequence number if a stale preserved directory
+    /// collides with a reused PID/sequence name.
+    ///
     /// # Errors
     ///
     /// Returns [`HarnessError::WorkspaceIo`] if `base` does not exist, is not a
-    /// directory, or cannot be written to.
+    /// directory, cannot be written to, or all retry attempts collide.
     pub fn new_in(base: &Path, label: &str) -> Result<Self, HarnessError> {
+        Self::new_in_with_seq(base, label, || {
+            NEXT_WORKSPACE_ID.fetch_add(1, Ordering::Relaxed)
+        })
+    }
+
+    fn new_in_with_seq(
+        base: &Path,
+        label: &str,
+        mut next_seq: impl FnMut() -> u64,
+    ) -> Result<Self, HarnessError> {
         let sanitized = sanitize_label(label);
         let pid = std::process::id();
-        let seq = NEXT_WORKSPACE_ID.fetch_add(1, Ordering::Relaxed);
-        let dir_name = format!("njc-test-{sanitized}-{pid}-{seq}");
-        let path = base.join(dir_name);
+        let mut attempts = 0usize;
 
-        std::fs::create_dir(&path).map_err(|source| HarnessError::WorkspaceIo {
-            path: path.clone(),
-            source,
-        })?;
-
-        Ok(Self {
-            path,
-            preserve: false,
-        })
+        loop {
+            attempts += 1;
+            let seq = next_seq();
+            let path = base.join(workspace_dir_name(&sanitized, pid, seq));
+            match std::fs::create_dir(&path) {
+                Ok(()) => {
+                    return Ok(Self {
+                        path,
+                        preserve: false,
+                    });
+                }
+                Err(source)
+                    if source.kind() == std::io::ErrorKind::AlreadyExists
+                        && attempts < MAX_CREATE_ATTEMPTS => {}
+                Err(source) => {
+                    return Err(HarnessError::WorkspaceIo { path, source });
+                }
+            }
+        }
     }
 
     /// Returns the root path of this workspace directory.
@@ -58,10 +80,29 @@ impl TestWorkspace {
         &self.path
     }
 
+    /// Resolves a validated workspace-relative artifact path inside this workspace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::InvalidWorkspacePath`] if `rel` is empty,
+    /// absolute, or contains `.` / `..` components that could escape the
+    /// workspace.
+    pub fn try_artifact_path(&self, rel: &str) -> Result<PathBuf, HarnessError> {
+        let rel_path = validate_relative_path(rel)?;
+        Ok(self.path.join(rel_path))
+    }
+
     /// Returns the path to a named artifact inside this workspace.
+    ///
+    /// Prefer [`Self::try_artifact_path`] when `name` is caller-controlled.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `name` is not a valid workspace-relative path.
     #[must_use]
     pub fn artifact_path(&self, name: &str) -> PathBuf {
-        self.path.join(name)
+        self.try_artifact_path(name)
+            .expect("artifact_path requires a valid workspace-relative path")
     }
 
     /// Writes `contents` to a file at `rel` inside this workspace, creating any
@@ -69,17 +110,15 @@ impl TestWorkspace {
     ///
     /// # Errors
     ///
-    /// Returns [`HarnessError::WorkspaceIo`] if creating parent directories or
-    /// writing the file fails.
+    /// Returns [`HarnessError::InvalidWorkspacePath`] if `rel` is empty,
+    /// absolute, or contains `.` / `..` components, or
+    /// [`HarnessError::WorkspaceIo`] if creating parent directories or writing
+    /// the file fails.
     pub fn write_file(&self, rel: &str, contents: &[u8]) -> Result<PathBuf, HarnessError> {
-        let dest = self.path.join(rel);
-        if let Some(rel_parent) = Path::new(rel)
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            let full_parent = self.path.join(rel_parent);
-            std::fs::create_dir_all(&full_parent).map_err(|source| HarnessError::WorkspaceIo {
-                path: full_parent,
+        let dest = self.try_artifact_path(rel)?;
+        if let Some(parent) = dest.parent().filter(|parent| *parent != self.path) {
+            std::fs::create_dir_all(parent).map_err(|source| HarnessError::WorkspaceIo {
+                path: parent.to_path_buf(),
                 source,
             })?;
         }
@@ -108,6 +147,45 @@ impl Drop for TestWorkspace {
             let _ = std::fs::remove_dir_all(&self.path);
         }
     }
+}
+
+fn workspace_dir_name(sanitized_label: &str, pid: u32, seq: u64) -> String {
+    format!("njc-test-{sanitized_label}-{pid}-{seq}")
+}
+
+fn validate_relative_path(rel: &str) -> Result<&Path, HarnessError> {
+    let path = Path::new(rel);
+    let mut has_components = false;
+    for component in path.components() {
+        match component {
+            Component::Normal(_) => has_components = true,
+            Component::Prefix(_) | Component::RootDir => {
+                return Err(HarnessError::InvalidWorkspacePath {
+                    path: path.to_path_buf(),
+                    reason: "workspace-relative path must not be absolute",
+                });
+            }
+            Component::ParentDir => {
+                return Err(HarnessError::InvalidWorkspacePath {
+                    path: path.to_path_buf(),
+                    reason: "workspace-relative path must not contain `..`",
+                });
+            }
+            Component::CurDir => {
+                return Err(HarnessError::InvalidWorkspacePath {
+                    path: path.to_path_buf(),
+                    reason: "workspace-relative path must not contain `.`",
+                });
+            }
+        }
+    }
+    if !has_components {
+        return Err(HarnessError::InvalidWorkspacePath {
+            path: path.to_path_buf(),
+            reason: "workspace-relative path must not be empty",
+        });
+    }
+    Ok(path)
 }
 
 fn sanitize_label(label: &str) -> String {
@@ -231,5 +309,70 @@ mod tests {
             .write_file("subdir", b"cannot overwrite dir")
             .expect_err("writing file over directory must fail");
         assert!(matches!(write_err, HarnessError::WorkspaceIo { .. }));
+    }
+
+    #[test]
+    fn workspace_rejects_escaping_and_invalid_relative_paths() {
+        let ws = TestWorkspace::new("path-validation").expect("create workspace");
+
+        for (bad_path, expected_reason) in [
+            ("", "workspace-relative path must not be empty"),
+            (
+                "/etc/passwd",
+                "workspace-relative path must not be absolute",
+            ),
+            ("../escape", "workspace-relative path must not contain `..`"),
+            (
+                "nested/../../escape",
+                "workspace-relative path must not contain `..`",
+            ),
+            ("./dot", "workspace-relative path must not contain `.`"),
+        ] {
+            let artifact_err = ws
+                .try_artifact_path(bad_path)
+                .expect_err("invalid artifact path must be rejected");
+            assert!(
+                matches!(
+                    artifact_err,
+                    HarnessError::InvalidWorkspacePath { reason, .. } if reason == expected_reason
+                ),
+                "unexpected error for `{bad_path}`: {artifact_err:?}"
+            );
+
+            let write_err = ws
+                .write_file(bad_path, b"nope")
+                .expect_err("invalid write_file path must be rejected");
+            assert!(matches!(
+                write_err,
+                HarnessError::InvalidWorkspacePath { reason, .. } if reason == expected_reason
+            ));
+        }
+    }
+
+    #[test]
+    fn workspace_new_in_retries_on_already_exists_and_bounds_retries() {
+        let parent = TestWorkspace::new("collision-parent").expect("create parent");
+        let pid = std::process::id();
+        let colliding_name = workspace_dir_name("retry", pid, 0);
+        assert_eq!(colliding_name, format!("njc-test-retry-{pid}-0"));
+        std::fs::create_dir(parent.path().join(&colliding_name)).expect("precreate colliding dir");
+
+        let mut seqs = [0_u64, 1_u64].into_iter();
+        let ws = TestWorkspace::new_in_with_seq(parent.path(), "retry", || {
+            seqs.next().expect("two sequence numbers")
+        })
+        .expect("collision should retry with next sequence");
+        assert_eq!(
+            ws.path().file_name().and_then(|n| n.to_str()),
+            Some(workspace_dir_name("retry", pid, 1).as_str())
+        );
+
+        let exhausted = TestWorkspace::new_in_with_seq(parent.path(), "retry", || 0)
+            .expect_err("exhausting retries must return WorkspaceIo");
+        assert!(matches!(
+            exhausted,
+            HarnessError::WorkspaceIo { ref source, .. }
+                if source.kind() == std::io::ErrorKind::AlreadyExists
+        ));
     }
 }

@@ -376,17 +376,24 @@ mod tests {
 
     #[test]
     fn run_strict_script_enforces_timeout_and_reports_spawn_failure() {
+        let timeout = Duration::from_millis(500);
         let fast_timeout = NodeOracle {
             binary: PathBuf::from("node"),
             expected_version: None,
-            timeout: Duration::from_millis(200),
+            timeout,
         };
+        let start = std::time::Instant::now();
         let timeout_err = fast_timeout
             .run_strict_script(r#""use strict"; while (true) {}"#)
             .expect_err("infinite loop should time out");
+        let elapsed = start.elapsed();
         assert!(
             matches!(timeout_err, HarnessError::Timeout { .. }),
             "unexpected error: {timeout_err:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "node timeout should fire promptly after {timeout:?} (elapsed: {elapsed:?})"
         );
 
         let missing = NodeOracle {

@@ -530,19 +530,34 @@ fn target_config_and_validation_paths() {
         CodegenError::UnsupportedTargetTriple { ref triple } if triple == "aarch64-unknown-linux-gnu"
     ));
 
-    // TargetLookup failure when an uninitialized/unavailable target triple is passed directly.
-    let bad_cfg = TargetConfig {
+    // Bypassing TargetConfig::new with an unsupported triple still fails validation.
+    let bypassed_cfg = TargetConfig {
         triple: "aarch64-unknown-linux-gnu".to_string(),
         cpu: "generic".to_string(),
         features: String::new(),
         opt_level: OptLevel::Debug,
     };
-    let lookup_err =
-        create_target_machine(&bad_cfg).expect_err("aarch64 target lookup must fail on x86-only");
+    let bypassed_err = create_target_machine(&bypassed_cfg)
+        .expect_err("create_target_machine must reject non-Linux x86-64 triples");
+    assert!(matches!(
+        bypassed_err,
+        CodegenError::UnsupportedTargetTriple { ref triple }
+            if triple == "aarch64-unknown-linux-gnu"
+    ));
+
+    // TargetLookup failure when a triple passes prefix/OS check but LLVM rejects it.
+    let bad_cfg = TargetConfig {
+        triple: "x86_64bogus-unknown-linux-gnu".to_string(),
+        cpu: "generic".to_string(),
+        features: String::new(),
+        opt_level: OptLevel::Debug,
+    };
+    let lookup_err = create_target_machine(&bad_cfg)
+        .expect_err("bogus x86_64*linux triple must fail LLVM target lookup");
     assert!(matches!(
         lookup_err,
         CodegenError::TargetLookup { ref triple, ref message }
-            if triple == "aarch64-unknown-linux-gnu" && !message.is_empty()
+            if triple == "x86_64bogus-unknown-linux-gnu" && !message.is_empty()
     ));
 }
 

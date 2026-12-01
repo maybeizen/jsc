@@ -25,6 +25,7 @@ The release must provide a CLI that accepts a supported `.js` program, generates
 Illustrative acceptance program:
 
 ``` js
+"use strict";
 function makeCounter(start) {
   let count = start;
   return () => ++count;

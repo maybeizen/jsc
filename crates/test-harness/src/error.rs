@@ -16,6 +16,13 @@ pub enum HarnessError {
         /// Underlying filesystem I/O error.
         source: std::io::Error,
     },
+    /// A caller-supplied workspace-relative path was empty, absolute, or escaped the workspace.
+    InvalidWorkspacePath {
+        /// The rejected relative path.
+        path: PathBuf,
+        /// Short explanation of why the path was rejected.
+        reason: &'static str,
+    },
     /// LLVM code generation, object emission, or linking failed.
     Codegen(njc_codegen::CodegenError),
     /// Spawning a subprocess failed.
@@ -95,6 +102,13 @@ impl fmt::Display for HarnessError {
                     path.display()
                 )
             }
+            Self::InvalidWorkspacePath { path, reason } => {
+                write!(
+                    f,
+                    "invalid workspace-relative path `{}`: {reason}",
+                    path.display()
+                )
+            }
             Self::Codegen(err) => write!(f, "codegen failed: {err}"),
             Self::SpawnFailed { program, source } => {
                 write!(f, "failed to spawn `{}`: {source}", program.display())
@@ -154,6 +168,7 @@ impl Error for HarnessError {
             Self::Codegen(err) => Some(err),
             Self::Fixture(err) => Some(err),
             Self::Timeout { .. }
+            | Self::InvalidWorkspacePath { .. }
             | Self::ToolFailed { .. }
             | Self::ArtifactViolation { .. }
             | Self::OracleVersionMismatch { .. }
@@ -175,6 +190,13 @@ mod tests {
         assert!(workspace_err.to_string().contains("/tmp/njc-bad"));
         assert!(workspace_err.to_string().contains("denied"));
         assert!(workspace_err.source().is_some());
+
+        let invalid_ws_path = HarnessError::InvalidWorkspacePath {
+            path: PathBuf::from("../escape"),
+            reason: "workspace-relative path must not contain `..`",
+        };
+        assert!(invalid_ws_path.to_string().contains("../escape"));
+        assert!(invalid_ws_path.source().is_none());
 
         let codegen_err: HarnessError = njc_codegen::CodegenError::EmptyObjectList.into();
         assert!(codegen_err.to_string().contains("codegen failed"));

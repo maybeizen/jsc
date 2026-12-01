@@ -254,8 +254,12 @@ where
 
         let label = format!("{}_{opt_level:?}", spec.name);
         let ws = TestWorkspace::new(&label).expect("create isolated TestWorkspace");
-        let obj_path = ws.artifact_path(&format!("{}.o", spec.name));
-        let exe_path = ws.artifact_path(&spec.name);
+        let obj_path = ws
+            .try_artifact_path(&format!("{}.o", spec.name))
+            .expect("fixture name must yield valid relative object path");
+        let exe_path = ws
+            .try_artifact_path(&spec.name)
+            .expect("fixture name must yield valid relative executable path");
 
         compile_module_to_object(&module, &target_machine, opt_level, &obj_path)
             .expect("compile LLVM module to ELF64 object");
@@ -380,8 +384,12 @@ fn failure_artifact_preservation_on_mismatch() {
 
         let mut ws = TestWorkspace::new("preserve_failure_test").expect("create workspace");
         preserved_dir = ws.path().to_path_buf();
-        preserved_obj = ws.artifact_path("mismatch.o");
-        preserved_exe = ws.artifact_path("mismatch");
+        preserved_obj = ws
+            .try_artifact_path("mismatch.o")
+            .expect("valid object path");
+        preserved_exe = ws
+            .try_artifact_path("mismatch")
+            .expect("valid executable path");
 
         compile_module_to_object(&module, &target_machine, OptLevel::Debug, &preserved_obj)
             .expect("compile object");
