@@ -1,9 +1,12 @@
 //! ELF object and native executable artifact verification (`GOAL.md` §11, ADR 0003).
 
 use std::path::Path;
+use std::time::Duration;
 
 use crate::error::HarnessError;
 use crate::runner::{ExecConfig, ExecOutcome, Termination, run_executable};
+
+const INSPECTION_TIMEOUT: Duration = Duration::from_secs(20);
 
 const FORBIDDEN_LINK_SUBSTRINGS: &[&str] = &[
     "llvm",
@@ -102,6 +105,7 @@ fn path_arg(path: &Path) -> Result<&str, HarnessError> {
 fn run_tool(program: &str, args: &[&str]) -> Result<String, HarnessError> {
     let mut config = ExecConfig::inherit(program);
     config.args = args.iter().map(|arg| (*arg).to_string()).collect();
+    config.timeout = INSPECTION_TIMEOUT;
     let outcome = run_executable(&config)?;
     check_tool_outcome(program, outcome)
 }
