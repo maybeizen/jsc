@@ -105,6 +105,7 @@ fn path_arg(path: &Path) -> Result<&str, HarnessError> {
 fn run_tool(program: &str, args: &[&str]) -> Result<String, HarnessError> {
     let mut config = ExecConfig::inherit(program);
     config.args = args.iter().map(|arg| (*arg).to_string()).collect();
+    config.extra_env.push(("LC_ALL".to_owned(), "C".to_owned()));
     config.timeout = INSPECTION_TIMEOUT;
     let outcome = run_executable(&config)?;
     check_tool_outcome(program, outcome)

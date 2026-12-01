@@ -11,6 +11,12 @@ use njc_codegen::{
 use super::*;
 use crate::workspace::TestWorkspace;
 
+#[test]
+fn inspection_tools_run_in_the_c_locale() {
+    let output = run_tool("printenv", &["LC_ALL"]).expect("inspect child locale");
+    assert_eq!(output.trim_end(), "C");
+}
+
 fn build_sample_object_and_executable(
     ws: &TestWorkspace,
 ) -> (std::path::PathBuf, std::path::PathBuf) {
