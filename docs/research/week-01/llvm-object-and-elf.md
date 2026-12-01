@@ -11,6 +11,8 @@ Normative context: `GOAL.md` §3–6, §7.1, §9, §11, §14, §17, §19.2, §20
 
 ---
 
+> Day 6 accepted the core backend in [ADR 0003](../../adr/0003-llvm-backend-and-elf-linking.md). The panic alternatives below predate [ADR 0005](../../adr/0005-explicit-completion-propagation.md). Runtime archive linkage remains provisional.
+
 ## 1. Verified Local Host & Tool Facts
 
 ### 1.1 Toolchain and Linker Versions

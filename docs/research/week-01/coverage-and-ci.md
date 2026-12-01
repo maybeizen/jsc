@@ -11,6 +11,8 @@ References: `GOAL.md` §11, §13, §14, §19.2, §21; `docs/testing.md`;
 
 ---
 
+> Day 6 verified pinned-nightly branch instrumentation. See the [Day 6 measurements](day6-coverage-and-ci.md) for the current toolchain and counts.
+
 ## Part 1: Verified facts
 
 ### 1.1 GitHub Actions `CI` runs on `dev`

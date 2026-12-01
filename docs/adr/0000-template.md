@@ -1,6 +1,10 @@
 # ADR NNNN: Title
 
-- **Status:** Proposed | Accepted | Superseded by ADR-XXXX | Rejected
+- **Status:** Proposed (Provisional) | Provisionally Accepted (contingent on: ...) | Accepted (provisional elements: ...) | Accepted | Superseded by ADR-XXXX | Rejected
+  - `Accepted` — maintainer-approved, no pending conditions.
+  - `Accepted (provisional elements: ...)` — core accepted; listed elements remain provisional.
+  - `Provisionally Accepted (contingent on: ...)` — approved, final acceptance contingent on named evidence.
+  - `Proposed (Provisional)` — NOT accepted; stays provisional until a named milestone.
 - **Date:** YYYY-MM-DD
 - **Owner:**
 
@@ -28,3 +32,11 @@ How existing code, docs, and tests change; how to reverse if needed.
 ## Tests
 
 Tests that verify the decision and would falsify it.
+
+## Acceptance record
+
+- **Date:** YYYY-MM-DD
+- **Decision:** maintainer decision
+- **Scope accepted:** ...
+- **Provisional / contingent items:** ...
+- **Evidence:** ...

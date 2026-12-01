@@ -1,8 +1,15 @@
 # ADR 0008: Coverage and CI strategy
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Owner:** maintainer (CI configuration and coverage gates have a single owner per GOAL.md §19.3)
+
+## Acceptance record
+
+- **Accepted on:** 2026-11-30 (Week 1 Day 6 maintainer decision).
+- **Selected option:** **Option A** — dedicated pinned-nightly `coverage-branch` job (`scripts/coverage-nightly.pin` + `./scripts/coverage.sh --branch`), keeping the primary build, test, Clippy, and line/function/region coverage gates strictly on pinned stable `1.100.1` (`rust-toolchain.toml`).
+- **Day 6 implementation:** `./scripts/coverage.sh --branch`, `scripts/coverage-nightly.pin` (`nightly-2026-11-25`), extended `scripts/test-coverage-gate.sh` (14 self-tests), and hardened `.github/workflows/ci.yml` (OL4 `timeout-minutes` + PR-only `concurrency` cancellation, `.nvmrc` `actions/setup-node` pin, and dormant `workflow_dispatch`-only `coverage-branch` job).
+- **Evidence:** [Day 6 coverage measurements](../research/week-01/day6-coverage-and-ci.md) and the [Week 1 closeout](../reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30).
 
 ## Context
 
@@ -54,30 +61,33 @@ established the following constraints:
 
 ### Branch coverage measurement
 
-1. **Dedicated pinned-nightly CI job for `--branch` (proposed).** Primary
+1. **Dedicated pinned-nightly CI job for `--branch` (accepted — Option A).** Primary
    builds, tests, and line/region/function gates remain on pinned stable
-   `1.100.1`. A separate CI job pinned to an explicit nightly date
-   (`nightly-YYYY-MM-DD`, bumped intentionally alongside toolchain reviews)
-   runs `cargo +nightly-... llvm-cov --workspace --all-targets --branch --json`
-   and enforces `branches.notcovered == 0` via JSON inspection.
+   `1.100.1`. A separate CI job (`coverage-branch`) pinned to an explicit nightly
+   date in `scripts/coverage-nightly.pin` (`nightly-2026-11-25`, bumped
+   intentionally alongside toolchain reviews) runs
+   `./scripts/coverage.sh --branch` (`cargo +<pin> llvm-cov --workspace --all-targets --locked --branch`)
+   in an isolated target directory (`target/llvm-cov-branch/`) and enforces
+   `branches.notcovered == 0` (and `branches.count > 0`) plus zero missed
+   lines/functions/regions via the JSON validator.
    - *Pros:* Satisfies `GOAL.md` §21 branch coverage without destabilizing the
      primary stable toolchain; isolates nightly churn to one explicit job.
    - *Cons:* Adds one extra CI job and requires maintaining a pinned nightly
-     date; rare nightly regressions can require bumping the nightly pin.
-2. **Stable-only coverage with documented branch waiver.** Measure only line,
-   region, and function coverage on stable `1.100.1`, documenting branch
-   coverage as unavailable under `GOAL.md` §21.1 until `-Z coverage-options=branch`
-   stabilizes.
-   - *Pros:* Single toolchain; simplest CI.
-   - *Cons:* Leaves compound boolean / short-circuit branch paths unmeasured in
-     CI despite reliable nightly instrumentation existing today.
+     date; `static.rust-lang.org` nightly retention/garbage-collection requires
+     periodic re-pinning.
+2. **Stable-only coverage with documented branch waiver (rejected — Option B).**
+   Measure only line, region, and function coverage on stable `1.100.1`,
+   documenting branch coverage as unavailable under `GOAL.md` §21.1 until
+   `-Z coverage-options=branch` stabilizes.
+   - *Rejected:* Leaves compound boolean / short-circuit branch paths unmeasured
+     in CI despite reliable nightly instrumentation existing today.
 3. **Switch the whole workspace to nightly Rust.** Rejected: violates `GOAL.md`
    §4 ("Use stable Rust").
 
 ### Coverage gate enforcement mechanism
 
 1. **Exact integer gates (`--fail-uncovered-* 0`) + JSON per-crate validator
-   (proposed).** Guarantees `99.99%` can never round to `100%`, reports each
+   (accepted).** Guarantees `99.99%` can never round to `100%`, reports each
    metric per crate and for the workspace, and supports branch checking on the
    JSON export.
 2. **Percentage flags (`--fail-under-* 100`) only.** Rejected as sole gate:
@@ -86,7 +96,7 @@ established the following constraints:
 
 ### CI LLVM 23 installation and action pinning
 
-1. **SHA-pinned actions + explicit minimal `apt.llvm.org` install (proposed).**
+1. **SHA-pinned actions + explicit minimal `apt.llvm.org` install (accepted).**
    Pin all GitHub Actions to full 40-character commit SHAs with version
    comments, and configure the `apt.llvm.org` noble-23 repository directly to
    install only `clang-23`, `lld-23`, `llvm-23-dev`, `libpolly-23-dev`, and
@@ -121,22 +131,21 @@ established the following constraints:
      JSON reports (100% pass, `99.99%` `9999/10000` rejection, missed function,
      missed region, missing production file, nightly branch 0/1 missed, and
      Rust char/byte-char literal + lifetime source scanning).
-   - Exclude third-party dependencies and test fixture sources from production
-     denominators; include all workspace crates (`cli`, `frontend`, `semantics`,
+   - Exclude third-party dependencies and test sources from production
+     denominators. Private unit modules live under `crates/*/tests/unit/`.
+     Production reports include executable source from all workspace crates (`cli`, `frontend`, `semantics`,
      `ir`, `lowering`, `optimize`, `codegen`, `runtime-abi`, `runtime`,
      `diagnostics`, and `test-harness`). Any narrow source-range exclusion
      requires explicit maintainer approval, rationale, and compensating tests
      (`GOAL.md` §21.1).
 
-2. **Branch coverage via dedicated pinned-nightly job (subject to maintainer approval):**
-   - Run a separate CI job using an explicitly pinned nightly toolchain
-     (`nightly-YYYY-MM-DD`, with `llvm-tools-preview`) executing
-     `cargo-llvm-cov 0.9.2` with `--branch --json` and enforcing
-     `branches.notcovered == 0` via the JSON validator.
-   - If the maintainer selects Alternative 2 instead, record the formal waiver
-     in `docs/testing.md` with owner and remediation trigger (stabilization of
-     `-Z coverage-options=branch`), and never report branch coverage as 100%
-     while unmeasured.
+2. **Branch coverage via dedicated pinned-nightly job (Option A — accepted):**
+   - `scripts/coverage-nightly.pin` pins `nightly-2026-11-25` (`rustc 1.102.0-nightly (739adecd4 2026-11-24)`, LLVM `23.1.6`, linking against system LLVM `23.1.5`).
+   - `./scripts/coverage.sh --branch` validates the single-line `nightly-YYYY-MM-DD` pin, isolates artifacts in `CARGO_TARGET_DIR=target/llvm-cov-branch/`, cleans stale `.profraw` data before running, and invokes `cargo +<pin> llvm-cov --workspace --all-targets --locked --branch`. `cargo-llvm-cov 0.9.2` injects `-C instrument-coverage -Z coverage-options=branch --cfg=coverage --cfg=coverage_nightly`.
+   - In `--branch` mode, the validator enforces `missed == 0` for `branches` **and** `lines`, `functions`, and `regions`, and fails if `branches.count == 0` (preventing silently uninstrumented runs from passing).
+   - **Retention and reproducibility risk:** Unlike stable releases, dated nightlies on `static.rust-lang.org` are subject to S3 lifecycle pruning/garbage collection. Mitigation: verify `https://static.rust-lang.org/dist/<date>/channel-rust-nightly.toml` lists `llvm-tools-preview` for `x86_64-unknown-linux-gnu` before pinning, keep the pin isolated in `scripts/coverage-nightly.pin` (never in `rust-toolchain.toml`), and re-pin periodically alongside toolchain reviews (or immediately if a pinned date is pruned).
+   - **Week 1 status:** `coverage-branch` in `.github/workflows/ci.yml` is dormant (`if: github.event_name == 'workflow_dispatch'`) so it does not affect required PR checks pending Week 2 activation.
+   - **Week 2 activation checklist:** (1) confirm `./scripts/coverage.sh --branch` passes locally with zero missed branches; (2) remove the `if: github.event_name == 'workflow_dispatch'` line on `coverage-branch` in `.github/workflows/ci.yml`; (3) verify `coverage-branch` passes on a PR to `dev`.
 
 3. **Subprocess profile collection and native-code boundary:**
    - Preserve `LLVM_PROFILE_FILE` (with `%p` and `%m` specifiers) across all
@@ -160,19 +169,19 @@ established the following constraints:
      noble-23 repository setup installing only `clang-23`, `lld-23`,
      `llvm-23-dev`, `libpolly-23-dev`, and `libzstd-dev`.
    - **PR / push checks (fast, required before merge):**
-     1. `fmt`: `cargo fmt --all --check`
-     2. `check`: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+     1. `fmt` (`timeout-minutes: 5`): `cargo fmt --all --check`
+     2. `check` (`timeout-minutes: 15`): installs pinned Node.js via `actions/setup-node` (`node-version-file: .nvmrc`), LLVM 23, `Swatinem/rust-cache`, and runs `cargo clippy --workspace --all-targets --locked -- -D warnings`,
         `cargo build --workspace --locked` (debug),
         `cargo build --workspace --release --locked` (release), and
         `cargo test --workspace --locked`
-        (expanding to debug + release native integration and active-milestone
-        conformance subsets as milestones land).
-     3. `coverage`: installs `cargo-llvm-cov@0.9.2` via SHA-pinned
+        followed by optimized native ELF integration tests. Active conformance
+        subsets will be added as milestones land.
+     3. `coverage` (`timeout-minutes: 15`): installs pinned Node.js via `.nvmrc`, `cargo-llvm-cov@0.9.2` via SHA-pinned
         `taiki-e/install-action`, runs `./scripts/test-coverage-gate.sh`,
         `./scripts/coverage.sh --unit`, and `./scripts/coverage.sh`, and
         uploads `summary.json`, `unit-summary.json`, and `lcov.info` artifacts.
-     4. `coverage-branch` (if Option A is approved): pinned-nightly `--branch`
-        JSON check via `./scripts/coverage.sh --check-json` and artifact upload.
+     4. `coverage-branch` (`timeout-minutes: 15`, dormant in Week 1 via `if: github.event_name == 'workflow_dispatch'`): installs pinned Node.js via `.nvmrc`, installs the pinned nightly from `scripts/coverage-nightly.pin`, runs `./scripts/coverage.sh --branch`, and uploads `target/llvm-cov-branch/{summary.json,lcov.info}`.
+   - **Concurrency:** Top-level `concurrency` groups PR runs by PR number and cancels superseded runs for that PR. Push and manual runs use distinct run IDs.
    - **Scheduled / dedicated CI jobs (added with their respective milestones):**
      extended GC stress tests, sanitizers, Miri (for Rust-only components),
      fuzzing, and periodic mutation testing (`GOAL.md` §13, §21.2, §21.3).
@@ -192,50 +201,19 @@ established the following constraints:
   - Installing `cargo-llvm-cov 0.9.2` in CI (via cached binary or
     `cargo install --locked`) adds initial setup complexity and one additional
     job's runner time.
-  - Maintaining a pinned nightly date for `coverage-branch` (if adopted)
+  - Maintaining a pinned nightly date for `coverage-branch`
     requires occasional manual pin bumps when nightly changes.
   - Instrumenting `libnjc_runtime.a` for subprocess coverage requires verifying
     profile-runtime linkage with `clang-23` during the Week 2 native spike.
 
 ## Migration
 
-The stable baseline (SHA-pinned `.github/workflows/ci.yml`, minimal LLVM 23 apt
-setup, `scripts/coverage.sh` with embedded Python 3 raw-count validator,
-`scripts/test-coverage-gate.sh`, and `docs/testing.md`) was implemented in Day 4
-and verified green in GitHub Actions run `46529689244` on `origin/dev`
-(`b8698c8`). This ADR remains `Proposed` pending maintainer sign-off on the
-branch-coverage policy (Option A dedicated pinned-nightly `coverage-branch` job
-vs. Option B documented stable-only limitation).
+The stable gate was introduced on Day 4. Day 6 added the nightly pin,
+`./scripts/coverage.sh --branch`, and the manual GitHub Actions job.
+The Week 2 activation checklist is part of the decision above.
 
-Upon maintainer acceptance:
+## Verification
 
-1. If Option A is approved, add the pinned-nightly `coverage-branch` job
-   (blueprint in `docs/research/week-01/day4-coverage-and-ci.md`) to
-   `.github/workflows/ci.yml`.
-2. Update `docs/adr/0008-coverage-and-ci-strategy.md` and `docs/adr/README.md`
-   to `Accepted` (and record any Option B waiver trigger in `docs/testing.md`
-   if Option B is chosen).
-
-Reversal: CI jobs and `scripts/coverage.sh` flags can be adjusted independently
-without affecting compiler or runtime source code.
-
-## Tests
-
-- **Verified locally and in CI (run `46529689244`, `origin/dev` `b8698c8`):**
-  - `./scripts/test-coverage-gate.sh` passes all synthetic gate scenarios
-    (100% raw pass, `99.99%` `9999/10000` rejection, missed function/region,
-    uninstrumented `crates/cli/src/main.rs`, nightly 0/1 missed branches, and
-    char/byte-char literal + lifetime source scanning).
-  - `./scripts/coverage.sh --unit` and `./scripts/coverage.sh` clean stale
-    workspace `.profraw` artifacts before running and report exact raw integer
-    counts per crate and workspace (`0` missed lines/functions/regions on
-    combined).
-  - `cargo llvm-cov --workspace --all-targets --branch --summary-only` on
-    stable `1.100.1` fails with exit `101` (`the option Z is only accepted on
-    the nightly compiler`), confirming stable does not support `--branch`.
-  - GitHub Actions run `46529689244` on `origin/dev` (`b8698c8`) passed `fmt`,
-    `clippy + build + test`, and `coverage (100% raw-count gate)` and uploaded
-    `coverage-reports` (`summary.json`, `unit-summary.json`, `lcov.info`).
-- **Remaining verification (when Option A is enabled):**
-  - Running `coverage-branch` on a PR to `dev` must enforce
-    `branches missed == 0` via `./scripts/coverage.sh --check-json`.
+The [testing guide](../testing.md) lists the coverage commands. The
+[Day 6 research note](../research/week-01/day6-coverage-and-ci.md) records
+raw stable and nightly counts, coverage-gate self-tests, and repeated runs.

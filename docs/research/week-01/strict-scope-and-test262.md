@@ -6,6 +6,8 @@ Recorded 2026-11-30 on the development host. This note supports
 
 ---
 
+> Day 6 accepted ECMA-262 2026 and the explicit strict-script directive in [ADR 0002](../../adr/0002-strict-script-scope-and-conformance.md). The Test262 revision and harness remain provisional.
+
 ## 1. Verified local facts
 
 All values below were obtained directly from commands and pinned crate sources on

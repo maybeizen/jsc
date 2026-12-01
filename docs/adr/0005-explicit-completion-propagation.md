@@ -1,6 +1,6 @@
 # ADR 0005: Explicit Completion and Exception Propagation
 
-- **Status:** Proposed
+- **Status:** Accepted (provisional elements: Week 2 test-only FFI panic hook verification)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi owner (single owner per GOAL.md §14, §19.3)
 
@@ -72,8 +72,10 @@ Analysis is recorded in
      - `1` (`THROW`): jump to the innermost active `catch`/`finally` landing
        pad, or pop the function's `RootFrame` and return `COMPLETION_THROW` with
        `*caller_out = *out`.
-     - `2` or `3` (`FATAL_*`): pop the function's `RootFrame` (skipping JS
-       `catch`/`finally`) and return the fatal status immediately.
+     - `2` (`FATAL_UNSUPPORTED`): pop the function's `RootFrame` and propagate
+       the status directly, bypassing JS `catch` and `finally`.
+     - `3` (`FATAL_INTERNAL`): propagate the status directly to the host exit
+       path, bypassing JS handlers and runtime cleanup, including root pops.
 
 3. **Intra-function `try/catch/finally` lowering:**
    Within a single function body, `return`, `break`, `continue`, and `throw`
@@ -91,11 +93,66 @@ Analysis is recorded in
 
 4. **Rust panic boundary policy:**
    - Unwinding a Rust panic across `extern "C"` into LLVM-generated code is
-     strictly forbidden.
-   - Runtime builds configure `panic = "abort"` (or wrap FFI entry points in
-     `std::panic::catch_unwind` in debug/test builds to record a diagnostic and
-     return `COMPLETION_FATAL_INTERNAL`), guaranteeing no foreign unwind ever
-     enters generated frames.
+     strictly forbidden (`GOAL.md` §7.7).
+   - **Workspace profile:** Normal runtime builds use `panic = "unwind"` so
+     `catch_unwind` can catch Rust panics. Cargo's test harness ignores the
+     profile panic setting. Forcing `-C panic=abort` on the test compiler
+     requires unstable `-Zpanic_abort_tests`.
+   - **Mandatory `extern "C"` boundary wrapper:** Potentially panicking
+     runtime entry points must return `CompletionStatus` and guard their
+     bodies with `std::panic::catch_unwind`. Justify each use of
+     `std::panic::AssertUnwindSafe` around borrowed mutable state. Helpers
+     with another return signature must be shown to be non-panicking or gain
+     a completion status channel during ABI verification. On a caught panic,
+     emit a best-effort diagnostic without panicking and return
+     `COMPLETION_FATAL_INTERNAL` (`3`). Keep arbitrary panic payloads out of
+     the fatal cleanup path because their destructors can panic.
+   - **No `extern "C-unwind"` / LLVM `nounwind`:** `extern "C-unwind"` is
+     deliberately **not** used. Generated LLVM functions and runtime ABI
+     function declarations carry LLVM `nounwind`, and generated frames must
+     never be unwound through.
+   - **Unwind library requirements:** Because the runtime static library
+     (`libnjc_runtime.a`) requires unwind support, the Week 2 linking spike
+     will verify the exact native dependencies. `-lgcc_s` was observed via
+     `rustc --print native-static-libs` in
+     [`docs/research/week-01/llvm-object-and-elf.md`](../research/week-01/llvm-object-and-elf.md)
+     §1.5. Static-library linkage flags are tracked in `ADR-0003`.
+   - **Runtime-state safety after a caught panic:** Once a Rust panic is caught
+     at an `extern "C"` boundary, the runtime heap, shadow stack, root frames,
+     microtask job queue, and pending-completion state may be partially mutated
+     or inconsistent. Therefore, a caught panic is **strictly fatal**:
+     - Print a diagnostic and propagate `COMPLETION_FATAL_INTERNAL` (`3`)
+       through generated frames (skipping all JS `catch` and `finally` blocks)
+       to the host entry point, which terminates with `std::process::exit(3)`
+       without unwinding generated frames.
+     - Bypass further JavaScript, GC cycles, microtask jobs, and all
+       runtime-dependent cleanup, including shadow-stack operations.
+     - Any custom panic hook installed by the runtime or CLI MUST NOT re-enter
+       the runtime or allocate on the JS/GC heap.
+     - Nested panics during unwinding (e.g., a panic inside `Drop` while
+       unwinding) cannot be caught by `catch_unwind` and abort the process
+       immediately (`SIGABRT`, exit `134`).
+   - **Honest limitations:** `std::panic::catch_unwind` does **not** catch
+     stack overflow, out-of-memory / allocation aborts, direct
+     `std::process::abort` / `exit` calls, `Drop`-during-unwind double panics,
+     or dependencies compiled with `panic = "abort"`.
+   - **Empirical verification (`rustc 1.100.1`, edition 2024):** Verified in an
+     isolated outside-repo experiment
+     ([`docs/research/week-01/day6-adr-closeout.md`](../research/week-01/day6-adr-closeout.md)
+     §3):
+     - (a) Panic escaping an unguarded `extern "C" fn` aborts (`panic in a function that cannot unwind`, exit `134`).
+     - (b) `catch_unwind(AssertUnwindSafe(...))` inside `extern "C"` converts
+       the panic to `COMPLETION_FATAL_INTERNAL` (`3`) and returns cleanly (`exit=0`).
+     - (c) Forcing `RUSTFLAGS="-C panic=abort"` made the catch probe abort
+       (`exit=134`) and the test build fail (`exit=101`). Setting only
+       `[profile.dev] panic = "abort"` left the `#[should_panic]` test passing.
+     - (d) Panic in `Drop` during unwind aborts (`panic in a destructor during cleanup`, exit `134`).
+     - (e) Borrowing `&mut` state across `catch_unwind` requires
+       `AssertUnwindSafe` (`E0277`).
+   - **Unverified until Week 2:** End-to-end verification with a test-only FFI
+     hook that panics inside `extern "C"` when called from an Inkwell-generated
+     frame, asserting process exit status `3` and zero unwinding through the
+     generated frame.
 
 5. **Process exit status contract:**
 
@@ -134,5 +191,14 @@ or DWARF unwinding after profiling, `RUNTIME_ABI_VERSION` must be bumped and
   - Uncaught JS exception exits with status `1`.
   - Simulated `COMPLETION_FATAL_UNSUPPORTED` inside `try { ... } catch (e) {} finally {}`
     bypasses both handlers and exits with status `2`.
-  - Panic-boundary test verifying a runtime panic does not unwind through
-    generated frames and exits with status `3` (or abort in abort-only builds).
+  - Panic-boundary test (Week 2 test-only FFI panic hook + Week 8 integration):
+    verifies a runtime panic inside `extern "C"` does not unwind through
+    generated frames, skips JS `catch`/`finally`, and exits with status `3`.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** `CompletionStatus` codes (`0`–`3`), explicit `out: *mut JsValue` propagation, intra-function `finally` completion state, exit status contract (`0`–`3`), and mandatory `std::panic::catch_unwind` at potentially panicking `extern "C"` boundaries on a `panic = "unwind"` workspace.
+- **Provisional / contingent items:** Week 2 test-only FFI panic hook verification (confirming exit status `3` and no unwind through an Inkwell-generated frame).
+- **Evidence:** [`docs/research/week-01/runtime-abi-gc-async.md`](../research/week-01/runtime-abi-gc-async.md), [`docs/research/week-01/day6-adr-closeout.md`](../research/week-01/day6-adr-closeout.md) §3, [`docs/research/week-01/llvm-object-and-elf.md`](../research/week-01/llvm-object-and-elf.md) §1.5.

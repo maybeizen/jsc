@@ -3,9 +3,12 @@
 ## Current state
 
 - **Date:** 2026-11-30
-- **Week:** 1 (Day 5 independent Week 1 acceptance review complete — **`CONDITIONALLY READY`**; stopping at Week 1 acceptance gate — do not push `dev` or advance to Week 2 without maintainer authorization)
-- **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI
-- **Milestone gate:** not passed (Week 1 foundation complete and independently audited in `docs/reviews/week-01-acceptance.md` with 0 unresolved `BLOCKER`/`HIGH` findings; Weeks 1–2 exit gate requires maintainer sign-off on `ADR-0001`–`0008`, remote CI verification of Day 5 commits once push is authorized, and the Week 2 JS parser → LLVM → ELF arithmetic+print program)
+- **Week:** 1 (Day 6 closeout).
+- **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
+- **Week 1 gate:** Local verification passed. Remote verification is tracked in the
+  [Day 6 closeout](reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30).
+- **Weeks 1–2 gate:** Pending the separately authorized Week 2 native JavaScript
+  arithmetic and print slice.
 
 ## Completed (with evidence)
 
@@ -85,26 +88,28 @@
       - `test-harness` (`artifacts.rs`, `error.rs`, `fixture.rs`, `oracle.rs`, `runner.rs`, `workspace.rs`): **1478/1478** lines, **118/118** functions, **1572/1572** regions (`miss=0`)
       - **WORKSPACE TOTAL:** **1745/1745 lines**, **154/154 functions**, **1839/1839 regions** (`miss=0`, **100.00%** raw); `branches: unavailable (requires nightly toolchain)`.
 
-## Blockers
+## Day 6 closeout
 
-- None locally. Stopping at the Week 1 acceptance gate pending maintainer review, ADR/governance decisions (`docs/reviews/week-01-acceptance.md` §15), push authorization for Day 5 commits, and authorization to open Week 2.
+- Resolved OM1, OM3, OL1, OL4, and OL5. Documented the accepted or provisional
+  status of each ADR in the [ADR index](adr/README.md).
+- Adopted Apache-2.0 and reviewed all locked dependency licenses.
+- Passed 81 workspace tests, 17 release-profile native ELF integration tests,
+  14 coverage-gate self-tests, formatting, Clippy, and locked debug and release
+  builds. Stable and nightly combined coverage both measured 984/984 lines,
+  108/108 functions, and 906/906 regions. Nightly measured 100/100 branches.
+- See the [Day 6 research note](research/week-01/day6-coverage-and-ci.md) for
+  raw per-crate and unit-only results and reproducibility evidence.
 
-## Known limitations & deferred / open decisions
+## Deferred work
 
-- Branch coverage (`--branch`) is unavailable on stable Rust `1.100.1` (`ADR-0008`); `./scripts/coverage.sh` reports `branches: unavailable (requires nightly toolchain)` until the pinned-nightly `coverage-branch` CI job (Option A, recommended for Week 2 start) is approved or `-Z coverage-options=branch` stabilizes.
-- Day 5 corrective commits are verified locally on `dev` (unpushed); remote GitHub Actions verification of the Day 5 commits awaits maintainer authorization to push `dev` to `origin/dev` (Day 4 `b8698c8` is verified green in run `46529689244`).
-- `ADR-0001` through `ADR-0008` remain `Status: Proposed` pending maintainer acceptance (`ADR-0006` and `ADR-0007` recommended to remain provisional until Week 2/9 and Week 16/20 evidence respectively).
-- Pre-link stale-output removal on IR/emission failures before `link_executable` will need to be enforced by the higher-level CLI build orchestrator when `njc build` is implemented in Week 2 (`link_executable` already clears stale outputs on `EmptyObjectList`, `LinkerSpawn`, and `LinkerFailed`).
-- Project license (`GOAL.md` §13).
-- Language & conformance pins (`ADR-0002`): ECMA-262 2026 (17th ed.) vs. 2025, mandatory `"use strict";` directive with no opt-in CLI flag, Node.js `v26.13.1` `vm.runInNewContext` differential runner, and exact `tc39/test262` commit SHA.
-- Runtime ABI details (`ADR-0004`–`0007`): NaN canonicalization vs. raw IEEE-754 bit preservation, runtime panic boundary (`catch_unwind` -> `COMPLETION_FATAL_INTERNAL` / exit `3` recommended over workspace-wide `panic = "abort"`), and unhandled Promise rejection exit code (`1`).
+- Week 2 ABI verification of the 16-byte value, unwind-enabled static runtime
+  linkage, fatal FFI panic propagation, and coverage profile-runtime linkage.
+- Provisional GC, closure, async, and Test262 plans at their scheduled milestones.
+- Enable the nightly job on PRs and pushes after Week 2 authorization.
+- Revisit the trusted-fixture oracle design before using it for untrusted
+  fuzzing. The higher-level CLI will own stale output removal before linking.
 
 ## Next authorized tasks
 
-**Checkpoint:** Stop at the Week 1 acceptance gate (`docs/reviews/week-01-acceptance.md`, verdict **`CONDITIONALLY READY`**). Wait for maintainer review and authorization before pushing `dev` or advancing to Week 2 (`GOAL.md` §22). Recommended next steps once authorized:
-
-1. **Maintainer sign-off & push:**
-   - Review `docs/reviews/week-01-acceptance.md` and resolve §15 decisions (ADRs `0001`–`0008`, branch coverage Option A vs. B, project license).
-   - Authorize pushing Day 5 commits on `dev` to `origin/dev` and confirm green GitHub Actions CI.
-2. **Week 2 vertical slice (`GOAL.md` §17.3, §20):**
-   - Parser adapter (`SourceType::script()`, `"use strict";`, migrate `toolchain_compat.rs`), diagnostics, minimal IR + verifier, `runtime-abi` SysV layout & `libnjc_runtime.a` linking spike, and CLI `njc build`/`run`/`check` compiling and running a native JS arithmetic + print program.
+Finish Week 1 remote verification and record the outcome. Keep Week 2
+implementation paused until explicit maintainer authorization.

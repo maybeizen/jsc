@@ -7,6 +7,8 @@
 Recorded 2026-11-30 for Week 1 of NativeJS (`njc`) per `GOAL.md` §7.3, §7.7,
 §7.8, §8, §9, §12, §14, §17.2, and §19.2.
 
+> Day 6 accepted the panic boundary in [ADR 0005](../../adr/0005-explicit-completion-propagation.md). The research below predates that decision.
+
 ## 1. Purpose and Cohesion Contract
 
 `GOAL.md` §12 requires designing value representation, completion propagation,

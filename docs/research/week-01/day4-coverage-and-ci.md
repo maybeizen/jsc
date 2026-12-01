@@ -7,6 +7,8 @@ References: `GOAL.md` §13, §21; `docs/adr/0008-coverage-and-ci-strategy.md`; `
 
 ---
 
+> Day 6 implemented the pinned nightly workflow and changed the production coverage denominator. See the [Day 6 measurements](day6-coverage-and-ci.md) for the current policy and results.
+
 ## 1. Local Toolchain & Branch Coverage Feasibility (Verified Facts)
 
 ### 1.1 Installed Rust Toolchains

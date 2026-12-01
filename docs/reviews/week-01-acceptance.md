@@ -263,3 +263,64 @@ Committed locally on `dev` in 5 logical Conventional Commits (unpushed):
 
 - **Why Ready (Technical Gate):** Zero unresolved `BLOCKER` or `HIGH` findings; all Day 5 corrective fixes verified with 66/66 passing tests, 9/9 coverage-gate self-tests, exact 100.00% raw combined coverage (`1745/1745` lines, `154/154` functions, `1839/1839` regions), zero `unsafe` in backend/harness, static `readelf -d` ELF verification, clean-checkout reproducibility, and green remote CI on `b8698c8` (`46529689244`).
 - **Why Conditional (Governance Gate):** Requires (1) maintainer sign-off on the open Week 1 decisions in §15 (`ADR-0001`–`0008`, branch coverage Option A/B, license), (2) push of Day 5 commits to `origin/dev` and green remote CI verification, and (3) explicit maintainer authorization to open Week 2 (`GOAL.md` §22).
+
+## 17. Day 6 closeout — 2026-11-30
+
+**Status: local gates passed.** This section records Day 6 evidence while
+preserving the Day 5 audit above. The remaining acceptance condition is
+verification of both the push and manual nightly GitHub Actions runs.
+
+### Decisions and corrective work
+
+| Finding | Day 6 disposition |
+|---|---|
+| OM1 | Accepted the Rust panic boundary in ADR 0005. Potentially panicking `extern "C"` runtime functions require unwind builds and `catch_unwind`. A caught panic propagates fatal status 3 without JS handlers or runtime cleanup. The generated-frame test belongs to the Week 2 ABI spike. |
+| OM3 | Accepted ECMA-262 2026, explicit strict scripts, and the Node `v26.13.1` oracle. Oxc compatibility tests use the Script goal and verify strict-directive recognition and Script-only restrictions. The charter example begins with `"use strict";`. |
+| OL1 | Validated explicit and struct-literal LLVM targets, including wrong OS and x32 rejection, and mapped lookup/construction errors to structured errors. Added isolated codegen tests. |
+| OL4 | Added CI timeouts, cancellation scoped to the same PR, pinned Node setup, and a release-profile native test step. The Node oracle timeout test uses 500 ms with a 3-second execution bound. |
+| OL5 | Sanitized workspace labels, bounded retries on stale directory name collisions, and tested lexical artifact path validation. |
+| OI3 | Adopted Apache-2.0 with the official license text and metadata for all 11 workspace crates. Reviewed 108 third-party packages from the lockfile and recorded their licenses and redistribution obligations. |
+
+[ADR statuses](../adr/README.md) record the approvals of the stable toolchain,
+strict-script scope, Linux x86-64 LLVM/ELF backend, panic boundary, and nightly
+coverage Option A. The 16-byte value representation and raw NaN bit
+preservation are provisionally accepted pending the Week 2 ABI check.
+The [license review](../research/week-01/day6-license-review.md) and
+[architecture verification](../research/week-01/day6-adr-closeout.md) record
+supporting evidence.
+
+**Deferred:** OM4 and OI1 go to the Week 2 ABI and runtime-linking spike.
+GC and closure milestones still require empirical evidence. OM2 and OL2
+remain in the provisional async design. OL3 remains tied to untrusted
+fuzzing work. OI2 is optional housekeeping. The exact Test262 revision and
+harness remain provisional. The Day 5 audit had zero unresolved blockers
+or high-severity findings. No Week 2 language features were introduced.
+
+### Clean-worktree verification
+
+The code and workflow baseline was
+`7b4d91841009ad5e1d9466ab355469d69a020718`. The worktree was detached and
+clean. `cargo fetch --locked` resolved dependencies without changes to the
+lockfile.
+
+| Command | Result |
+|---|---|
+| `cargo fetch --locked` | Passed |
+| `cargo fmt --all --check` | Passed |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed |
+| `cargo build --workspace --locked` | Passed |
+| `cargo build --workspace --release --locked` | Passed |
+| `cargo test --workspace --locked` | 81 passed (52 unit, 29 integration), zero failed or ignored |
+| `cargo test --workspace --release --locked --test native_elf_poc --test native_compilation_spike --test native_spike_harness` | 17 native ELF tests passed, including debug and optimized generated code |
+| `bash -n scripts/coverage.sh scripts/test-coverage-gate.sh` | Passed |
+| `actionlint .github/workflows/ci.yml` | Passed with actionlint 1.7.12 |
+| `./scripts/test-coverage-gate.sh` | 14 passed |
+| `./scripts/coverage.sh --unit` | 972/984 lines, 107/108 functions, 895/906 regions |
+| `./scripts/coverage.sh` | 984/984 lines, 108/108 functions, 906/906 regions |
+| `./scripts/coverage.sh --branch` | Same line, function, and region counts, plus 100/100 branches |
+
+Both combined gates passed on repeat from clean profiles, and the stable
+unit report reproduced after a combined run. The
+[coverage measurements](../research/week-01/day6-coverage-and-ci.md)
+list per-crate counts, explain the production denominator change, and
+justify the integration-only CLI and native-linker paths.

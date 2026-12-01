@@ -1,6 +1,6 @@
 # ADR 0006: Precise GC Rooting and Closure Environments
 
-- **Status:** Proposed
+- **Status:** Proposed (Provisional)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi / GC owner (single owner per GOAL.md §14, §19.3)
 
@@ -105,8 +105,9 @@ Design synthesis is in
   3. Before any GC safepoint (allocation, dynamic call, property access,
      coercion, promise/job operation), store every live managed `JsValue` into
      its assigned slot in `frame`.
-  4. On **every** exit path (normal return, `COMPLETION_THROW`,
-     `COMPLETION_FATAL_*`), call `njc_rt_pop_root_frame(ctx)`.
+  4. On a normal return, `COMPLETION_THROW`, or `COMPLETION_FATAL_UNSUPPORTED`,
+     call `njc_rt_pop_root_frame(ctx)`. `COMPLETION_FATAL_INTERNAL` goes
+     directly to host exit without touching the shadow stack (ADR 0005).
 
 - **Surviving LLVM optimizations (`-O2`/`-O3`):**
   - `njc_rt_push_root_frame` and `njc_rt_pop_root_frame` are external `noinline`
@@ -116,8 +117,8 @@ Design synthesis is in
     (every safepoint) may read any slot of `frame`, preventing Dead Store
     Elimination and illegal store reordering across safepoints.
   - Additionally, IR verification checks that root frame push/pop pairs are
-    balanced on all CFG exits and that no unrooted managed temporary is live
-    across a safepoint.
+    balanced on all CFG exits except the direct fatal-internal exit and that
+    no unrooted managed temporary is live across a safepoint.
   - On the Rust runtime side, helpers use a scoped RAII `RootGuard<'a>` that
     pushes a `RootFrameHeader` + slots onto `ctx.shadow_stack_top` and pops it
     in `Drop`, guaranteeing balance on early returns.
@@ -217,3 +218,15 @@ Week 9, ensuring zero ABI churn when GC turns on.
   - Escaping closures, shared mutable captures, nested closures, and
     per-iteration `for (let i = ...)` closures surviving aggressive collection.
   - Verification that `ctx.shadow_stack_top` returns to null after script exit.
+
+## Known open issues
+
+- Verify the shadow-stack rooting protocol (`RootFrame` registration, volatile/opaque stores, balanced pop on all exit paths) under LLVM `default<O2>` in the Week 2 ABI spike and Week 9 GC stress tests.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** Not yet accepted (`Proposed (Provisional)`).
+- **Provisional / contingent items:** Entire GC and closure environment design remains provisional until empirical GC/closure evidence in Week 2 (ABI spike) and Week 9 (GC stress).
+- **Evidence:** [`docs/research/week-01/runtime-abi-gc-async.md`](../research/week-01/runtime-abi-gc-async.md).

@@ -41,4 +41,4 @@ scripts/     developer scripts
 
 ## License
 
-Not yet chosen. Do not redistribute until a license is selected.
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.

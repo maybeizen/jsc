@@ -12,8 +12,10 @@ passing tests.
 | Unsupported | Out of scope for v0.1 (GOAL.md §15); diagnosed |
 | Not started | No implementation and no diagnostics yet |
 
-Normative reference: ECMAScript edition **TBD** (to be pinned in an ADR).
-Entry-point format: strict-mode scripts (to be documented in an ADR).
+The normative reference is [ECMA-262, 17th edition (ECMAScript 2026)](https://262.ecma-international.org/17.0/index.html).
+The compiler entry point accepts scripts with an explicit `"use strict";`
+directive in the directive prologue, as specified in
+[ADR 0002](adr/0002-strict-script-scope-and-conformance.md).
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|

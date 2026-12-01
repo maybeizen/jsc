@@ -1,6 +1,6 @@
 # ADR 0001: Toolchain and dependency pins
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Owner:** maintainer (toolchain/workspace dependencies have a single owner per GOAL.md §19.3)
 
@@ -66,3 +66,11 @@ verification commands below.
 - `crates/codegen/tests/toolchain_compat.rs`: pinned Inkwell builds and
   verifies an LLVM module and initialises the x86-64 target machine.
 - `cargo build --workspace` and `cargo build --workspace --release` succeed.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** All pinned toolchain and dependency versions (`Rust 1.100.1`, `edition = 2024`, `Oxc =0.160.0`, `Inkwell =0.11.0`, `llvm-sys 231.0.3`, system LLVM/clang `23.1.x`, `clap 4.6`, `cargo-llvm-cov 0.9.2`) and dynamic `libLLVM.so.23.1` linking for the compiler.
+- **Provisional / contingent items:** None.
+- **Evidence:** [`docs/research/week-01/toolchain-compat.md`](../research/week-01/toolchain-compat.md), [`docs/research/week-01/day6-adr-closeout.md`](../research/week-01/day6-adr-closeout.md), `crates/frontend/tests/toolchain_compat.rs`, `crates/codegen/tests/toolchain_compat.rs`, CI run `46529689244`.

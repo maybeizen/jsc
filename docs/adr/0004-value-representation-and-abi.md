@@ -1,6 +1,6 @@
 # ADR 0004: Value Representation and C-Compatible ABI
 
-- **Status:** Proposed
+- **Status:** Provisionally Accepted (contingent on: Week 2 ABI verification)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi owner (single owner per GOAL.md §14, §19.3)
 
@@ -88,6 +88,18 @@ Research and SysV AMD64 ABI analysis are recorded in
    - `TAG_NUMBER` preserves exact IEEE-754 binary64 bit patterns (`-0.0`,
      `±Infinity`, `NaN`). LLVM codegen must never emit fast-math flags (`fast`,
      `nnan`, `ninf`, `nsz`, `reassoc`) on JS `Number` operations.
+   - **Raw NaN bit preservation (no canonicalization):** `JsValue` preserves raw
+     IEEE-754 `NaN` bit patterns as-is without canonicalizing to a single quiet
+     `NaN` bit pattern. Because `JsValue` uses a separate `tag: u64` field rather
+     than NaN-boxing, arbitrary `NaN` payloads in `payload: u64` never collide
+     with pointers or other tags. ECMAScript-observable operations that inspect
+     or format numbers (`ToString(NaN)` -> `"NaN"`, `===`, `SameValue` /
+     `Object.is`, `Number.isNaN`) must still normalize/treat all `NaN` bit
+     patterns identically per ECMAScript §6.1.6.1.
+   - **Derived `PartialEq`/`Eq` semantics:** The derived `PartialEq`/`Eq` on
+     `JsValue` compares raw `(tag, payload)` bits for Rust-side ABI tests and
+     must **never** be used as JavaScript `===` (where `NaN !== NaN`, `-0 === +0`,
+     and distinct NaN bit patterns are indistinguishable).
 
 5. **FFI boundary rules:**
    - Only `#[repr(C)]` structs, primitive scalars (`u8`, `u32`, `u64`, `f64`,
@@ -95,10 +107,10 @@ Research and SysV AMD64 ABI analysis are recorded in
    - Opaque runtime state is passed as `*mut RuntimeContext` (first parameter,
      `rdi`).
    - `JsValue` may be passed by value (`{ i64, i64 }` in two GP registers) for
-     small fixed-arity runtime helpers (1–2 value arguments) and returned in
-     `rax:rdx` for infallible helpers. Fallible operations and uniform dynamic
-     JS calls follow `ADR-0005` and `ADR-0006` (pointer-based `this_val`,
-     `argv`, and `out`).
+     small fixed-arity runtime helpers (`≤2` by-value `JsValue` parameters after
+     `ctx`) and returned in `rax:rdx` for infallible helpers. Fallible
+     operations and uniform dynamic JS calls follow `ADR-0005` and `ADR-0006`
+     (pointer-based `this_val`, `argv`, and `out`).
 
 ## Consequences
 
@@ -128,3 +140,11 @@ updated together via a superseding ADR.
   `extern "C"` helpers (and vice versa) passing and returning `JsValue` in
   both debug and `-O2`/`-O3` builds, verifying register/value round-trips.
 - Startup test verifying `njc_rt_init` rejects a mismatched ABI version.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** 16-byte `#[repr(C)]` tagged `JsValue` layout (`tag: u64`, `payload: u64`), tag constants, raw IEEE-754 `NaN` bit preservation, and SysV AMD64 FFI boundary rules (`≤2` by-value `JsValue` parameters after `ctx`).
+- **Provisional / contingent items:** Final acceptance is contingent on Week 2 ABI verification (Inkwell-generated native functions calling Rust `extern "C"` helpers and returning `JsValue` under both debug and `-O2`/`-O3` builds).
+- **Evidence:** [`docs/research/week-01/runtime-abi-gc-async.md`](../research/week-01/runtime-abi-gc-async.md).

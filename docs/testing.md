@@ -69,70 +69,62 @@ machine code (`GOAL.md` §21.1):
 
 ## Coverage
 
-Requires `cargo-llvm-cov` 0.9.2 (`cargo install cargo-llvm-cov --version 0.9.2 --locked`),
-`llvm-tools-preview` (installed via `rust-toolchain.toml`), and `python3`.
+Install `cargo-llvm-cov` 0.9.2 with `cargo install cargo-llvm-cov --version 0.9.2 --locked`.
+Stable Rust and its `llvm-tools-preview` component come from
+`rust-toolchain.toml`. Install Python 3 and use the Node.js version in `.nvmrc`
+for oracle tests.
 
 ```sh
-./scripts/coverage.sh                      # combined workspace coverage + strict 100% raw-count gate
-./scripts/coverage.sh --unit               # unit-test-only (--workspace --lib --bins) report
-./scripts/coverage.sh --check-json <PATH>  # verify an existing llvm-cov JSON export without running cargo
-./scripts/test-coverage-gate.sh            # controlled 7-case self-test of the raw-count gate
+./scripts/test-coverage-gate.sh
+./scripts/coverage.sh --unit
+./scripts/coverage.sh
+rustup toolchain install "$(cat scripts/coverage-nightly.pin)" --profile minimal --component llvm-tools-preview
+./scripts/coverage.sh --branch
 ```
 
-Verified Day 4/5 enforcement behavior (`docs/research/week-01/day4-coverage-and-ci.md`, `docs/reviews/week-01-acceptance.md`):
-- `./scripts/coverage.sh` cleans stale `.profraw` files via `cargo llvm-cov clean --workspace --locked`, runs `cargo llvm-cov --workspace --all-targets --locked --no-report`
-  once, generates `target/llvm-cov/summary.json` and `target/llvm-cov/lcov.info`,
-  and validates **exact raw integer counts** (`missed == 0`, never rounded
-  percentages) for `lines`, `functions`, and `regions` across every first-party
-  production file in `crates/*/src/**/*.rs` (excluding `tests/` and third-party
-  dependencies). Current post-fix combined totals: **1745/1745 lines**, **154/154 functions**, **1839/1839 regions** (`miss=0`, `11/11` production files).
-- Automatically scans `crates/*/src/**/*.rs` (ignoring comments, string/char/byte-char
-  literals, and `#[cfg(test)]` items while preserving lifetimes, plus always requiring
-  `crates/cli/src/main.rs`) and fails if any expected production file is missing
-  or uninstrumented in the coverage JSON.
-- `./scripts/coverage.sh --unit` cleans stale `.profraw` files, runs `--workspace --lib --bins --locked`,
-  writes `target/llvm-cov/unit-summary.json`, and prints per-crate raw counts
-  in report-only mode (combined coverage is the hard release gate per
-  `GOAL.md` §21.1). Current clean unit-only totals: **1671/1745 lines**, **146/154 functions**, **1761/1839 regions**.
-- `./scripts/test-coverage-gate.sh` verifies **9** synthetic JSON/workspace scenarios in a
-  temporary directory: 100% pass + stable branch-unavailable notice, `99.99%`
-  (`9999/10000` with `percent: 100.0`) failure, missed function failure, missed
-  region failure, missing/uninstrumented `crates/cli/src/main.rs` failure,
-  nightly 0-missed branches pass, nightly 1-missed branch failure, plus Rust
-  char/byte-char literal & lifetime scanner regression tests.
+| Command | Scope | Outputs |
+|---|---|---|
+| `./scripts/coverage.sh --unit` | Stable, workspace unit tests from `--lib --bins`, report-only | `target/llvm-cov/unit-summary.json` |
+| `./scripts/coverage.sh` | Stable, all workspace targets, zero missed lines, functions, and regions | `target/llvm-cov/{summary.json,lcov.info}` |
+| `./scripts/coverage.sh --branch` | Pinned nightly, all workspace targets, same zero-miss checks plus a nonzero branch total and zero missed branches | `target/llvm-cov-branch/{summary.json,lcov.info}` |
 
-### CI status
+Each run cleans prior coverage profiles and invokes the workspace tests once.
+The validator checks raw integer counts by production file, crate, and
+workspace. A missing or uninstrumented executable source file fails the combined
+gate. Source files under `crates/*/src/` define the production scope. Private
+unit tests remain child modules of their production modules and live under
+`crates/*/tests/unit/` so LLVM exports keep their counts outside production
+totals. The stable report displays `branches: unavailable (requires nightly toolchain)`.
+The nightly pin is `nightly-2026-11-25`. See
+[Day 6 coverage measurements](research/week-01/day6-coverage-and-ci.md) for raw
+counts, toolchain details, and the integration-only paths.
 
-`.github/workflows/ci.yml` defines three jobs on `ubuntu-24.04` with
-`permissions: { contents: read }`, all third-party actions pinned to 40-char
-commit SHAs, and minimal LLVM 23 apt packages (`clang-23`, `lld-23`,
-`llvm-23-dev`, `libpolly-23-dev`, `libzstd-dev`):
-- `fmt`: `cargo fmt --all --check`
-- `check`: `cargo clippy --workspace --all-targets --locked -- -D warnings`,
-  debug build, release build, and `cargo test --workspace --locked`
-- `coverage`: installs `cargo-llvm-cov@0.9.2`, runs
-  `./scripts/test-coverage-gate.sh`, `./scripts/coverage.sh --unit`, and
-  `./scripts/coverage.sh`, and uploads `target/llvm-cov/{summary.json,unit-summary.json,lcov.info}`
-  artifacts.
+To validate an existing LLVM JSON export from the current checkout, use
+`./scripts/coverage.sh --check-json PATH`. Add `--branch` to require a
+nonzero branch denominator. The 14-case self-test covers rounding, missing
+production files, Rust source scanning, invalid nightly pins, and zero or
+missed branch counts.
 
-GitHub Actions run `46529689244` on `origin/dev` (`b8698c8`, `2026-11-30T22:42:11Z`, `2m28s`) passed all three jobs (`fmt`, `check`, `coverage`) and uploaded `coverage-reports` (`10,898` bytes). Day 5 corrective commits are verified locally on `dev` and await maintainer authorization before pushing to `origin/dev`.
+### CI
 
-### Known limitations
+The SHA-pinned workflow runs on `ubuntu-24.04`. Pushes and pull requests
+run formatting, locked Clippy, debug and release builds, workspace tests,
+optimized native ELF tests, and the stable raw-count gate. The `coverage-reports`
+artifact contains the unit and combined summaries and the combined LCOV report.
+Only newer runs for the same PR cancel earlier runs. Pushes and manual runs
+use their own concurrency groups.
 
-- **Branch coverage** (`--branch`) injects `-Z coverage-options=branch` and
-  fails on pinned stable `1.100.1` with exit status `101`. On stable Rust,
-  `./scripts/coverage.sh` explicitly prints
-  `branches: unavailable (requires nightly toolchain)` and never claims 100%
-  branch coverage. Whenever branch counts are present (e.g., via the optional
-  pinned-nightly CI job blueprint in `docs/research/week-01/day4-coverage-and-ci.md`),
-  `./scripts/coverage.sh --check-json` automatically enforces `branches missed == 0`.
-- **Generated machine code**: Rust source coverage measures compiler, runtime,
-  and harness Rust code only; native ELF execution fixtures cover emitted
-  x86-64 code paths (`GOAL.md` §21.1).
+The Week 1 nightly job runs on manual `workflow_dispatch` only and uploads
+`coverage-branch-reports`. After maintainer authorization for Week 2, remove
+the job's workflow-dispatch condition and verify the nightly gate on a PR to
+`dev`, as described in [ADR 0008](adr/0008-coverage-and-ci-strategy.md).
+
+Rust coverage measures the compiler and harness. Native execution fixtures
+verify the generated x86-64 instructions and observable results.
 
 ## Test directories
 
-| Directory | Purpose | Current Status (Week 1 / Day 4) |
+| Directory | Purpose | Current Status (Week 1 / Day 6) |
 |---|---|---|
 | `tests/fixtures/` | Declarative `.njc-fixture` specifications | **Active:** `README.md` + 3 Day 3 native LLVM spike fixtures (`day3_exit_42`, `day3_arithmetic`, `day3_branching`) |
 | `tests/integration/` | End-to-end compile/link/ELF/run suites | **Active:** `README.md`; Rust integration harnesses live in `crates/test-harness/tests/native_spike_harness.rs` and `crates/codegen/tests/native_compilation_spike.rs` |

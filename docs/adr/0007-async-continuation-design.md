@@ -1,6 +1,6 @@
 # ADR 0007: Native Async Continuation Design
 
-- **Status:** Proposed
+- **Status:** Proposed (Provisional)
 - **Date:** 2026-11-30
 - **Owner:** runtime-abi / async owner (single owner per GOAL.md §14, §19.3)
 
@@ -183,3 +183,16 @@ and state-machine lowering land in Weeks 20–22 without changing `ADR-0004`,
     exits with status `0`.
   - GC stress (`NJC_GC_STRESS=1`, `-O2`/`-O3`) while multiple async frames are
     suspended, verifying live locals and captured closures survive collection.
+
+## Known open issues
+
+- **OM2:** Nested `try/finally` pending-completion state across multiple `await` points requires explicit spill-slot representation in `AsyncFrame` (single `pending_completion_*` fields only hold one level).
+- **OL2:** `njc_rt_async_await` must return `CompletionStatus` (`u32`) per `ADR-0005` rather than `void`, so allocation or internal errors during reaction registration propagate cleanly.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** Not yet accepted (`Proposed (Provisional)`).
+- **Provisional / contingent items:** Entire async continuation design remains provisional until the Week 17–22 Promise and async/await milestones.
+- **Evidence:** [`docs/research/week-01/runtime-abi-gc-async.md`](../research/week-01/runtime-abi-gc-async.md).

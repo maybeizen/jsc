@@ -1,6 +1,6 @@
 # ADR 0002: Strict-script scope, Node differential oracle, and Test262 conformance
 
-- **Status:** Proposed
+- **Status:** Accepted (provisional elements: exact Test262 revision, Test262 harness implementation)
 - **Date:** 2026-11-30
 - **Owner:** maintainer (language scope and conformance contract per GOAL.md §14)
 
@@ -62,11 +62,14 @@ verified three load-bearing facts on the pinned toolchain (`ADR 0001`):
    the normative specification for `njc` v0.1.
 2. **Strict-mode script entry point:**
    - `crates/frontend` parses all input files with `oxc_span::SourceType::script()`.
-   - A script is accepted only if `program.has_use_strict_directive()` is `true`.
-   - Scripts lacking a valid `"use strict"` directive prologue are rejected at
-     compile time with an actionable diagnostic explaining how to add a
-     top-level `"use strict";` directive (and diagnosing malformed directives
-     such as escaped or parenthesized strings).
+   - A script is accepted **only** if `program.has_use_strict_directive()` is
+     `true` (an explicit leading `"use strict";` directive prologue). There is
+     **no CLI opt-in flag** to implicitly force strict mode.
+   - Scripts lacking a valid leading `"use strict";` directive prologue are
+     rejected at compile time with an actionable diagnostic explaining how to
+     add a top-level `"use strict";` directive. Escaped (`"\u0075se strict"`),
+     parenthesized (`("use strict")`), or post-statement forms do **not** count
+     as a valid directive prologue and are rejected with a diagnostic.
    - `crates/frontend` and `crates/semantics` explicitly enforce strict-mode
      early errors not caught by `oxc_parser` and reject unsupported AST nodes
      even in unreachable code (`GOAL.md` §6).
@@ -111,20 +114,23 @@ verified three load-bearing facts on the pinned toolchain (`ADR 0001`):
   ECMAScript with identical observable semantics under both `njc` and a
   spec-compliant `Script` oracle. Conformance reporting cannot overstate
   coverage or mask regressions.
-- **Negative:** Scripts without `"use strict";` (including the illustrative
-  snippet in `GOAL.md` §3 unless `"use strict";` is prepended) are rejected by
-  default. Upstream Test262 harness files (`sta.js`, `assert.js`) will require a
-  subset compatibility audit before Week 15.
-- **Open maintainer questions:** Final confirmation of ECMA-262 2026 vs 2025,
-  whether to keep `"use strict";` strictly required with no opt-in CLI flag, and
-  the exact Test262 commit SHA when `tests/conformance/` is created.
+- **Negative:** Scripts without an explicit leading `"use strict";` directive
+  prologue (which the illustrative snippet in `GOAL.md` §3 now includes) are
+  rejected. Upstream Test262 harness files (`sta.js`, `assert.js`) will require
+  a subset compatibility audit before Week 15.
+- **Provisional elements (finalized at Week 15):** The exact `tc39/test262`
+  40-character commit SHA (`tests/conformance/test262.pin`) and the Test262
+  harness implementation (`sta.js`/`assert.js` subset compatibility) remain
+  provisional until the Week 15 conformance harness milestone.
 
 ## Migration
 
-- Update `crates/frontend/tests/toolchain_compat.rs` from `SourceType::cjs()` to
-  `SourceType::script()` once this ADR is accepted.
-- Add `.nvmrc` containing `v26.13.1` and update `docs/compatibility.md` and
-  `docs/testing.md` with the accepted edition and Node pin.
+- `crates/frontend/tests/toolchain_compat.rs` is updated from `SourceType::cjs()`
+  to `SourceType::script()`.
+- `.nvmrc` containing `v26.13.1` is added at repository root; `GOAL.md` §3
+  illustrative program is updated to start with `"use strict";`;
+  `docs/compatibility.md` and `docs/testing.md` track the accepted edition and
+  Node pin.
 - Reversing or widening scope (e.g., adding ES modules or sloppy mode) requires
   a superseding ADR and corresponding Test262 manifest updates.
 
@@ -138,3 +144,11 @@ verified three load-bearing facts on the pinned toolchain (`ADR 0001`):
   isolation (`this === globalThis`, no `module`/`require`), output/error
   normalization, Test262 frontmatter parsing, negative-phase honesty check, and
   five-bucket manifest reporting.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** Normative reference ECMA-262 2026 (17th Edition, June 2026), strict-script entry point via `SourceType::script()` requiring an explicit leading `"use strict";` directive prologue with no CLI opt-in, and pinned Node.js `v26.13.1` (`vm.runInNewContext` `Script` runner) differential oracle.
+- **Provisional / contingent items:** Exact `tc39/test262` commit SHA (`tests/conformance/test262.pin`) and Test262 harness implementation (`sta.js`/`assert.js` subset) remain provisional until the Week 15 conformance milestone.
+- **Evidence:** [`docs/research/week-01/strict-scope-and-test262.md`](../research/week-01/strict-scope-and-test262.md), [`docs/research/week-01/day6-adr-closeout.md`](../research/week-01/day6-adr-closeout.md), `.nvmrc`, `crates/test-harness/src/oracle.rs`, CI run `46529689244`.

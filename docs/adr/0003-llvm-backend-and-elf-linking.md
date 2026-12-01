@@ -1,6 +1,6 @@
 # ADR 0003: LLVM backend code generation and ELF linking
 
-- **Status:** Proposed
+- **Status:** Accepted (provisional elements: runtime static-library linkage details until the Week 2 linking spike)
 - **Date:** 2026-11-30
 - **Owner:** maintainer (backend/codegen has a single owner per GOAL.md §19.3)
 
@@ -110,10 +110,16 @@ To preserve ECMAScript `Number` (IEEE-754 binary64) semantics (`GOAL.md` §7.1, 
   ```
 - Future invocation with the static runtime archive (`libnjc_runtime.a`, Week 2+):
   ```text
-  clang <obj.o> <path/to/libnjc_runtime.a> -lm -lpthread -ldl -o <output_exe>
+  clang <obj.o> <path/to/libnjc_runtime.a> -lgcc_s -lm -lpthread -ldl -o <output_exe>
   ```
   Generated object files MUST appear before static archives on the command line
-  so GNU `ld` resolves runtime symbols in a single pass.
+  so GNU `ld` resolves runtime symbols in a single pass. Because the runtime
+  crate is compiled with `panic = "unwind"` for `std::panic::catch_unwind` at
+  `extern "C"` boundaries (`ADR-0005`), `-lgcc_s` (observed in
+  `rustc --print native-static-libs` in `llvm-object-and-elf.md` §1.5) is
+  required for unwind support; exact static-library flags (`libnjc_runtime.a`,
+  `CARGO_LLVM_COV=1` profile-runtime linkage, `libclang-rt` packaging) are
+  finalized in the Week 2 linking spike.
 - Output executables are standard Linux x86-64 PIE binaries (`ET_DYN` with
   `PT_INTERP` `/lib64/ld-linux-x86-64.so.2`) linked dynamically against system
   `libc` only (plus `libm` / `libgcc_s` if required by the static runtime).
@@ -191,3 +197,11 @@ The following verification checks MUST pass for any emitted native executable
 7. **Failure-path checks:** Invalid LLVM module fails `module.verify()` before
    object emission; linker failure surfaces stderr and does not leave a stale
    output binary.
+
+## Acceptance record
+
+- **Date:** 2026-11-30
+- **Decision:** maintainer decision at Week 1 closeout.
+- **Scope accepted:** Core Linux x86-64 LLVM/ELF backend (`RelocMode::PIC`, `CodeModel::Default`, baseline `"x86-64"`, strict IEEE-754 without fast-math, `write_to_memory_buffer`, `clang` PIE linker driver, static `readelf -d` verification).
+- **Provisional / contingent items:** Runtime static-library linkage details until the Week 2 linking spike (OM4: `libnjc_runtime.a` link flags and unwind library selection per `ADR-0005`, `CARGO_LLVM_COV=1` profile-runtime linkage, and `libclang-rt` apt package requirements in CI).
+- **Evidence:** [`docs/research/week-01/llvm-object-and-elf.md`](../research/week-01/llvm-object-and-elf.md), `crates/codegen`, CI run `46529689244`.
