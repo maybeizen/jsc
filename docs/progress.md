@@ -3,9 +3,11 @@
 ## Current state
 
 - **Date:** 2026-11-30
-- **Week:** 1 (Day 6 closeout).
+- **Week:** 1 (Day 7 handover and stabilization).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
-- **Week 1 gate:** Accepted. The [Day 6 closeout](reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30) records clean-worktree and GitHub Actions evidence.
+- **Week 1 gate:** Day 6 acceptance independently reproduced. Day 7 is
+  conditionally ready, pending authorization for remote verification of
+  the local correction. [Day 7 review](reviews/week-01-acceptance.md#18-day-7-handover-and-stabilization--2026-11-30)
 - **Weeks 1–2 gate:** Requires a native JavaScript arithmetic and print slice
   after explicit Week 2 authorization.
 
@@ -99,6 +101,19 @@
 - See the [Day 6 research note](research/week-01/day6-coverage-and-ci.md) for
   raw per-crate and unit-only results and reproducibility evidence.
 
+## Day 7 stabilization
+
+- Reproduced the accepted Day 6 baseline independently and matched the
+  same-SHA GitHub Actions coverage artifacts for all 11 executable files.
+- Fixed ELF inspection under translated tool output. The corrected clean
+  checkout passed 82 workspace tests, 17 release-profile native tests,
+  and 14 coverage-gate self-tests. Both coverage modes reproduced from
+  clean profiles. Combined coverage reached 986/986 lines, 108/108
+  functions, 910/910 regions, and 100/100 nightly branches.
+- Reviewed the accepted contracts and provisional designs. The first Week 2
+  batch should prove the SysV ABI and Rust archive linkage, including
+  coverage profile collection from the emitted ELF subprocess.
+
 ## Deferred work
 
 - Week 2 ABI verification of the 16-byte value, unwind-enabled static runtime
@@ -110,4 +125,6 @@
 
 ## Next authorized tasks
 
-Week 1 is closed. Wait for explicit maintainer authorization to start Week 2.
+Obtain maintainer authorization to publish the Day 7 correction and
+verify CI on the resulting revision. Wait for explicit authorization
+before starting Week 2.

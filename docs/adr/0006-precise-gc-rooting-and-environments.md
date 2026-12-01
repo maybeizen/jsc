@@ -221,7 +221,11 @@ Week 9, ensuring zero ABI churn when GC turns on.
 
 ## Known open issues
 
-- Verify the shadow-stack rooting protocol (`RootFrame` registration, volatile/opaque stores, balanced pop on all exit paths) under LLVM `default<O2>` in the Week 2 ABI spike and Week 9 GC stress tests.
+- Verify the shadow-stack rooting protocol under LLVM `default<O2>` in the
+  Week 2 ABI spike and Week 9 GC stress tests. Cover `RootFrame` registration,
+  root publication, and balanced pops on normal, throw, and unsupported exits.
+  A fatal-internal completion follows ADR 0005 directly to host exit without
+  shadow-stack operations.
 
 ## Acceptance record
 

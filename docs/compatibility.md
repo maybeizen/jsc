@@ -13,9 +13,11 @@ passing tests.
 | Not started | No implementation and no diagnostics yet |
 
 The normative reference is [ECMA-262, 17th edition (ECMAScript 2026)](https://262.ecma-international.org/17.0/index.html).
-The compiler entry point accepts scripts with an explicit `"use strict";`
-directive in the directive prologue, as specified in
-[ADR 0002](adr/0002-strict-script-scope-and-conformance.md).
+The planned compiler entry point requires a Use Strict Directive in the
+script's directive prologue, as specified in
+[ADR 0002](adr/0002-strict-script-scope-and-conformance.md). Week 1 verifies
+this policy through Oxc compatibility tests. The current CLI exposes help
+and version.
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|

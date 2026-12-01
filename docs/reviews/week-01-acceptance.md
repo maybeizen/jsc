@@ -364,3 +364,167 @@ after a clean-tree, committed-file, and Gitleaks review.
 Week 2 remains paused until explicit maintainer authorization. At that
 point, activate automatic nightly branch verification per ADR 0008 and
 address the deferred ABI and linking checks at their scheduled milestones.
+
+## 18. Day 7 handover and stabilization — 2026-11-30
+
+**Day 7 classification: CONDITIONALLY READY — MAINTAINER ACTION REQUIRED.**
+The accepted Day 6 baseline was independently reproduced. The Day 7 locale
+correction passed the full local gate. Publishing it to `dev` and verifying
+GitHub Actions on that revision require maintainer authorization under the
+Day 7 read-only remote scope. Week 2 requires separate authorization.
+
+### Handover and Day 6 verification
+
+Reviewed the `GOAL.md` charter and both `.agents/rules/` records for Git
+and the immutable changelog. No applicable `AGENTS.md` or additional
+Antigravity rules were found. Cross-checked workspace and crate manifests,
+the lockfile, version pins, README, progress, testing, compatibility and
+ABI docs, ADRs 0001–0008, Week 1 research, the review and change records,
+CI and coverage scripts, and affected source and tests. Independent
+reviewers covered architecture and verification.
+
+The executable Rust sources are the CLI scaffold, LLVM/ELF codegen, and
+test harness. The harness depends on codegen. Oxc is exercised by frontend
+compatibility tests. The frontend pipeline, semantic analysis, language IR,
+lowering, and runtime remain future work. The CLI exposes help and version.
+Native verification exercises emitted ELF code. The separate Node adapter
+is for trusted, pinned-oracle fixtures.
+
+Started with a clean `dev` at `76320c0d663b6649e17ae42df62f5599d133fea9`,
+zero commits ahead or behind `origin/dev`. `git ls-remote --heads origin dev`
+confirmed the same SHA at `https://github.com/maybeizen/jsc.git`. Reviewed
+the incoming Day 6 Conventional Commits and immutable changelog entries.
+The Day 6 acceptance commit changed documentation from the previously
+green baseline. Independently reran its build, native test, and coverage
+gates in a new detached worktree. Verified the exact-SHA GitHub Actions
+jobs and downloaded their reports:
+
+- [Push 46558539816](https://github.com/maybeizen/jsc/actions/runs/46558539816)
+  passed formatting, Clippy/build/test, and stable coverage.
+  [Stable artifact](https://github.com/maybeizen/jsc/actions/runs/46558539816/artifacts/15444203699)
+- [Manual 46558538602](https://github.com/maybeizen/jsc/actions/runs/46558538602)
+  passed those jobs and pinned-nightly branch coverage.
+  [Nightly artifact](https://github.com/maybeizen/jsc/actions/runs/46558538602/artifacts/15443419290)
+
+All 11 production-file records matched the local Day 6 rebuild in stable
+unit, stable combined, and nightly combined metrics. Both LCOV reports
+were present. Independently confirmed the Day 6 counts of 81 workspace
+tests (52 unit, 29 integration), 17 release-profile native tests, and
+14 gate self-tests. Day 6 stable and nightly combined counts agreed at
+985/985 lines, 108/108 functions, and 908/908 regions. Nightly measured
+100/100 branches. The stable unit report measured 973/985 lines, 107/108
+functions, and 897/908 regions.
+
+`cargo metadata --locked --format-version 1` confirmed 11 Apache-2.0
+workspace packages and 108 external packages with recorded SPDX metadata.
+The dependency license counts and `sha256sum LICENSE` matched the
+[Day 6 license review](../research/week-01/day6-license-review.md).
+
+### Architecture and findings
+
+| ADR | Review disposition |
+|---|---|
+| 0001 | Accepted. Stable Rust, Oxc, Inkwell, and LLVM pins match manifests, lockfile, and tests. |
+| 0002 | Strict Script goal, ECMA-262 2026, and the Node oracle accepted. Oxc tests confirm directive recognition and Script restrictions. The exact Test262 revision and harness remain provisional. |
+| 0003 | Linux x86-64 ELF backend accepted. Static runtime archive, unwind libraries, and profile runtime linkage await the Week 2 spike. |
+| 0004 | The tagged 16-byte value and raw NaN bits are provisionally accepted. Layout and register behavior across generated Rust calls remain to be measured. |
+| 0005 | Completion statuses and the Rust panic boundary accepted. A generated-frame panic test must still verify direct host exit with status 3 and no runtime reentry. |
+| 0006, 0007 | GC, closures, and async remain provisional. Both callers and callees root the environment under the proposed contract. Root publication under optimization and stable addresses for registered Rust frames need evidence. The pending async nesting and fatal-await issues remain deferred. |
+| 0008 | Accepted. Stable production and nightly branch instrumentation use separate toolchains and coverage targets. Nightly CI remains manual. |
+
+| Severity | Finding and disposition |
+|---|---|
+| Medium | GNU `readelf` can translate `Type:`. The harness rejected a valid relocatable under `LANGUAGE=ru LC_ALL=en_US.UTF-8`. Fixed in `a0ccc835be38b9613f23b9ea69bf58a2da640f35` by setting `LC_ALL=C` for inspection subprocesses. Added a child-environment regression test and reran the real ELF tests under the original locale. |
+| Medium, Week 2 prerequisite | The native linking tests accept `ET_DYN` and `ET_EXEC`, while ADR 0003 describes PIE and a glibc interpreter. Host Clang decides the default and the object target validator also accepts musl. Make the supported linker, PIE, and interpreter contract explicit and assert it in the already deferred linking spike (OM4). Current host ELF tests pass. |
+| Low | Clarified the compatibility matrix so it describes the planned strict compiler entry point and the exercised Oxc behavior. Aligned ADR 0006's outstanding verification note with the accepted fatal-internal cleanup exception described in ADR 0005 and ADR 0006 §2. |
+| Low | Synthetic scanner probes found declaration-only trait methods and file-level `cfg(test)` can be counted as executable files, while raw function identifiers and nested generic bounds can be missed. Independently checked all 21 current Rust source files. The 11 executable files match the raw exports and the ten non-executable files contain stubs or reexports. Revisit discovery before relying on it for the affected source forms. A failed coverage rerun can retain older JSON/LCOV exports, so use artifacts only from successful runs. The command still fails and cleans instrumentation profiles. |
+
+No high-severity or blocker findings were identified for the audited Week 1
+scope. The linker failure regression still checks stale output removal.
+Dependency inspection uses static `readelf -d`. Timeout and early-exit regressions verify same-group descendant
+cleanup and closed output pipes. The documented detached-process limitation
+remains. Workspace tests check cleanup, pathname validation, bounded retry,
+and collision isolation. The historical `ETXTBSY` fix remains in place.
+Oracle tests exercise existing binaries or inspect captured outcomes, and
+the harness suite passed five consecutive runs, including concurrent native
+compile/link/execute tests. The Node adapter retains its trusted-fixture
+scope (OL3). GC, closure, async, and Test262 checks remain at their scheduled
+milestones.
+
+### Day 7 clean-checkout results
+
+Verified `a0ccc835be38b9613f23b9ea69bf58a2da640f35` in a separate clean
+detached worktree with a fresh `target/`. Linux x86-64 used Rust and Cargo
+`1.100.1`, system LLVM and Clang `23.1.5`, GNU binutils `2.47`,
+Node `v26.13.1`, and `cargo-llvm-cov 0.9.2`. The separate
+`nightly-2026-11-25` pin resolved to Rust `1.102.0-nightly` with LLVM
+`23.1.6`. Verified availability of `ld`, `readelf`, `nm`, and `file`.
+The lockfile stayed unchanged.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `cargo fetch --locked` | 0 | Locked dependencies resolved |
+| `cargo fmt --all --check` | 0 | Formatting passed |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | Passed |
+| `cargo build --workspace --locked` | 0 | Debug build passed |
+| `cargo build --workspace --release --locked` | 0 | Release build passed |
+| `cargo test --workspace --locked` | 0 | 82 passed (53 unit, 29 integration), zero failed or ignored |
+| `cargo test --workspace --release --locked --test native_elf_poc --test native_compilation_spike --test native_spike_harness` | 0 | 17 passed, including debug and optimized generated code |
+| `LANGUAGE=ru LC_ALL=en_US.UTF-8 cargo test -p njc-test-harness --lib --locked artifacts::tests::inspect_object_and_executable_end_to_end -- --exact` | 101 | Reproduced on Day 6 before the correction |
+| `LANGUAGE=ru LC_ALL=en_US.UTF-8 cargo test -p njc-test-harness --lib --locked artifacts::tests` | 0 | All 9 artifact unit tests passed after the correction |
+| `LANGUAGE=ru LC_ALL=en_US.UTF-8 cargo test -p njc-test-harness --test native_spike_harness --locked day3_exit_42_fixture_debug_and_release -- --exact` | 0 | Both output profiles verified by the fixture |
+| `cargo test -p njc-test-harness --locked` (five runs) | 0 each | 45 tests per run, including 39 unit and 6 integration |
+| `bash -n scripts/coverage.sh` and `bash -n scripts/test-coverage-gate.sh` | 0 each | Shell syntax passed |
+| `actionlint .github/workflows/ci.yml` | 0 | Passed with 1.7.12 on the unchanged workflow |
+| `./scripts/test-coverage-gate.sh` | 0 | 14 passed |
+| `./scripts/coverage.sh --unit` (before and after combined) | 0 each | Report-only results reproduced |
+| `./scripts/coverage.sh` (two runs) | 0 each | Exact stable combined gate passed |
+| `./scripts/coverage.sh --branch` (two runs) | 0 each | Exact nightly combined gate passed |
+| `./scripts/coverage.sh --check-json target/llvm-cov/summary.json` | 0 | Stable export verified |
+| `./scripts/coverage.sh --branch --check-json target/llvm-cov-branch/summary.json` | 0 | Nightly export verified |
+
+Before both combined repeats, wrote an invalid `day7-stale.profraw` into
+the corresponding profile directory. Both were removed and each repeated
+JSON summary was byte-identical to its first run. The repeated unit export
+was also byte-identical. Stable branch instrumentation is unavailable with
+this strategy. No Test262 runs apply to the current milestone.
+
+| Crate | Unit lines | Unit functions | Unit regions | Combined lines | Combined functions | Combined regions | Nightly branches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| cli | 0/3 | 0/1 | 0/3 | 3/3 | 1/1 | 3/3 | 0/0 |
+| codegen | 241/250 | 34/34 | 213/221 | 250/250 | 34/34 | 221/221 | 16/16 |
+| test-harness | 733/733 | 73/73 | 686/686 | 733/733 | 73/73 | 686/686 | 84/84 |
+| **Workspace** | **974/986** | **107/108** | **899/910** | **986/986** | **108/108** | **910/910** | **100/100** |
+
+Stable and nightly agree on the combined line, function, and region counts.
+Eight scaffold crates had no executable source to measure. The unit-only
+gaps are the real CLI entry point and the live linker driver's nonzero-exit
+path, with assertions for diagnostics and stale output removal in integration
+tests. The locale fix adds one covered line and two covered regions.
+
+### Git and Week 2 readiness
+
+`origin/dev` remains at Day 6. The new regression and fix are committed
+locally. The subsequent closeout commit contains only documentation and
+changelog entries. The Day 6 CI runs apply to Day 6. Day 7 has local coverage
+evidence on the corrected code and needs a newly authorized fast-forward and
+exact-revision GitHub Actions push and manual nightly verification.
+
+After authorization, begin with an ABI and linker experiment before
+language implementation. Prove the 16-byte layout and SysV calls, ABI
+version handling, rooted out-parameters, status 3 without unwinding or
+runtime cleanup, and the supported PIE interpreter. Run ordinary and
+instrumented Rust static archive linkage in debug and optimized profiles.
+Verify that executing an emitted ELF subprocess contributes a fresh
+`.profraw` that the matching LLVM tools can merge. Keep this profile-runtime
+linkage evidence separate from compiler source coverage. Carry forward the
+stable toolchain and activate the nightly check per ADR 0008 only after the
+Week 2 start decision.
+
+Then freeze the source-span and diagnostic interfaces, implement the strict
+Oxc adapter with rejection tests, and connect minimal scope handling and a
+verified IR to LLVM and the runtime. Exercise the CLI's first arithmetic and
+print program through emitted ELF in both profiles. Compare observable
+output and exit status against the version-checked Node oracle using trusted
+fixtures. The existing PoC contains synthetic LLVM modules and does not
+exercise this JavaScript pipeline.
