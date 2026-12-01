@@ -95,8 +95,8 @@
 - Adopted Apache-2.0 and reviewed all locked dependency licenses.
 - Passed 81 workspace tests, 17 release-profile native ELF integration tests,
   14 coverage-gate self-tests, formatting, Clippy, and locked debug and release
-  builds. Stable and nightly combined coverage both measured 984/984 lines,
-  108/108 functions, and 907/907 regions. Nightly measured 100/100 branches.
+  builds. Stable and nightly combined coverage both measured 985/985 lines,
+  108/108 functions, and 908/908 regions. Nightly measured 100/100 branches.
 - See the [Day 6 research note](research/week-01/day6-coverage-and-ci.md) for
   raw per-crate and unit-only results and reproducibility evidence.
 

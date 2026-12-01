@@ -1,7 +1,7 @@
 # Day 6 coverage and CI measurements
 
 Measured 2026-11-30 on Linux x86-64 in a detached worktree at
-`5bc0b7ba7b731e5fe50b2312da3a7bb337b6107b`. See the
+`0557d57a77d62cb3b828d7fd817e7a8b13f7531c`. See the
 [Week 1 closeout](../../reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30)
 for GitHub Actions evidence.
 
@@ -38,8 +38,8 @@ workspace crates had no executable production source in this milestone.
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `cli` | 0/3 | 0/1 | 0/3 | 3/3 | 1/1 | 3/3 | 0/0 |
 | `codegen` | 241/250 | 34/34 | 213/221 | 250/250 | 34/34 | 221/221 | 16/16 |
-| `test-harness` | 731/731 | 73/73 | 683/683 | 731/731 | 73/73 | 683/683 | 84/84 |
-| **Workspace** | **972/984** | **107/108** | **896/907** | **984/984** | **108/108** | **907/907** | **100/100** |
+| `test-harness` | 732/732 | 73/73 | 684/684 | 732/732 | 73/73 | 684/684 | 84/84 |
+| **Workspace** | **973/985** | **107/108** | **897/908** | **985/985** | **108/108** | **908/908** | **100/100** |
 
 The CLI integration suite exercises the executable entry point and checks
 output and exit behavior. The native compilation integration suite exercises

@@ -299,7 +299,7 @@ or high-severity findings. No Week 2 language features were introduced.
 ### Clean-worktree verification
 
 The code and workflow baseline was
-`5bc0b7ba7b731e5fe50b2312da3a7bb337b6107b`. The worktree was detached and
+`0557d57a77d62cb3b828d7fd817e7a8b13f7531c`. The worktree was detached and
 clean. `cargo fetch --locked` resolved dependencies without changes to the
 lockfile.
 
@@ -315,8 +315,8 @@ lockfile.
 | `bash -n scripts/coverage.sh scripts/test-coverage-gate.sh` | Passed |
 | `actionlint .github/workflows/ci.yml` | Passed with actionlint 1.7.12 |
 | `./scripts/test-coverage-gate.sh` | 14 passed |
-| `./scripts/coverage.sh --unit` | 972/984 lines, 107/108 functions, 896/907 regions |
-| `./scripts/coverage.sh` | 984/984 lines, 108/108 functions, 907/907 regions |
+| `./scripts/coverage.sh --unit` | 973/985 lines, 107/108 functions, 897/908 regions |
+| `./scripts/coverage.sh` | 985/985 lines, 108/108 functions, 908/908 regions |
 | `./scripts/coverage.sh --branch` | Same line, function, and region counts, plus 100/100 branches |
 
 Both combined gates passed on repeat from clean profiles, and the stable
@@ -336,3 +336,12 @@ external `kill` command before the negative process-group operand.
 Regression tests bound both timeout and early-exit duration and check that
 the descendant is gone or exited through Linux procfs. The local suites
 and both strict coverage gates passed again after the correction.
+
+At `0d8294b5e7a74e02bf27a140bec383250033e5fb`, the
+[push run](https://github.com/maybeizen/jsc/actions/runs/46557697108) and
+[manual run](https://github.com/maybeizen/jsc/actions/runs/46557696719)
+passed formatting and the build/test job. The manual nightly job also passed
+and uploaded [coverage-branch-reports](https://github.com/maybeizen/jsc/actions/runs/46557696719/artifacts/15443893631).
+Both stable coverage jobs hit the 5-second `nm` deadline while inspecting
+a test ELF. Artifact inspection now has a 20-second per-tool deadline.
+Other subprocess deadlines are defined by their callers.
