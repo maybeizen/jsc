@@ -2,12 +2,12 @@
 
 ## Current state
 
-- **Date:** 2026-11-30
+- **Date:** 2026-12-01
 - **Week:** 1 (Day 7 handover and stabilization).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
-- **Week 1 gate:** Day 6 acceptance independently reproduced. Day 7 is
-  conditionally ready, pending authorization for remote verification of
-  the local correction. [Day 7 review](reviews/week-01-acceptance.md#18-day-7-handover-and-stabilization--2026-11-30)
+- **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
+  checkout and both exact-SHA GitHub Actions workflows.
+  [Day 7 verification](reviews/week-01-acceptance.md#day-7-publication-and-acceptance--2026-12-01)
 - **Weeks 1–2 gate:** Requires a native JavaScript arithmetic and print slice
   after explicit Week 2 authorization.
 
@@ -125,6 +125,4 @@
 
 ## Next authorized tasks
 
-Obtain maintainer authorization to publish the Day 7 correction and
-verify CI on the resulting revision. Wait for explicit authorization
-before starting Week 2.
+Day 7 is closed. Wait for explicit maintainer authorization to begin Day 8.

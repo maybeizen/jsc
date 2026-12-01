@@ -367,11 +367,10 @@ address the deferred ABI and linking checks at their scheduled milestones.
 
 ## 18. Day 7 handover and stabilization — 2026-11-30
 
-**Day 7 classification: CONDITIONALLY READY — MAINTAINER ACTION REQUIRED.**
+**Week 1 classification: ACCEPTED — READY FOR WEEK 2.**
 The accepted Day 6 baseline was independently reproduced. The Day 7 locale
-correction passed the full local gate. Publishing it to `dev` and verifying
-GitHub Actions on that revision require maintainer authorization under the
-Day 7 read-only remote scope. Week 2 requires separate authorization.
+correction passed the full local gate and [remote verification](#day-7-publication-and-acceptance--2026-12-01).
+Day 8 awaits explicit maintainer authorization.
 
 ### Handover and Day 6 verification
 
@@ -504,11 +503,10 @@ tests. The locale fix adds one covered line and two covered regions.
 
 ### Git and Week 2 readiness
 
-`origin/dev` remains at Day 6. The new regression and fix are committed
-locally. The subsequent closeout commit contains only documentation and
-changelog entries. The Day 6 CI runs apply to Day 6. Day 7 has local coverage
-evidence on the corrected code and needs a newly authorized fast-forward and
-exact-revision GitHub Actions push and manual nightly verification.
+At the initial Day 7 checkpoint, `origin/dev` still held Day 6 and the locale
+correction had passed the local gate. After the maintainer authorized
+publication, the Day 7 commits fast-forwarded `origin/dev` and passed both
+remote workflows. The publication evidence is recorded below.
 
 After authorization, begin with an ABI and linker experiment before
 language implementation. Prove the 16-byte layout and SysV calls, ABI
@@ -528,3 +526,33 @@ print program through emitted ELF in both profiles. Compare observable
 output and exit status against the version-checked Node oracle using trusted
 fixtures. The existing PoC contains synthetic LLVM modules and does not
 exercise this JavaScript pipeline.
+
+### Day 7 publication and acceptance — 2026-12-01
+
+Published the Day 7 fix and stabilization record with a fast-forward from
+`76320c0d663b6649e17ae42df62f5599d133fea9` to
+`cda60d72a8a0e1727241b53586c8a67e9b0f314a` on
+`https://github.com/maybeizen/jsc.git`. Before pushing, verified a clean
+working tree, the expected remote SHA and ancestry, both intended
+Conventional Commits and their file list, and `git diff --check`. Gitleaks
+8.30.1 scanned both incoming commits with zero leaks reported. The Git
+push dry run succeeded.
+
+| Event | Exact-SHA run | Jobs | Coverage artifacts |
+|---|---|---|---|
+| Push | [46752535439](https://github.com/maybeizen/jsc/actions/runs/46752535439) | Formatting, Clippy/build/test, and stable coverage passed. The manual-only job was skipped. | [coverage-reports](https://github.com/maybeizen/jsc/actions/runs/46752535439/artifacts/15542944214) (8,525 bytes) |
+| Manual dispatch | [46752533448](https://github.com/maybeizen/jsc/actions/runs/46752533448) | Formatting, Clippy/build/test, stable coverage, and pinned-nightly branch coverage passed. | [coverage-reports](https://github.com/maybeizen/jsc/actions/runs/46752533448/artifacts/15542637955) (8,522 bytes), [coverage-branch-reports](https://github.com/maybeizen/jsc/actions/runs/46752533448/artifacts/15543108700) (8,210 bytes) |
+
+Downloaded all three artifacts and compared production-file metrics with the
+clean local worktree at `a0ccc835be38b9613f23b9ea69bf58a2da640f35`. The
+published revision has identical code, toolchain, and workflow inputs.
+All 11 production files matched across each JSON report and the line,
+function, and branch totals in each LCOV report. Stable unit coverage was
+974/986 lines, 107/108 functions, and 899/910 regions. Both combined gates
+measured 986/986 lines, 108/108 functions, and 910/910 regions. Nightly
+measured 100/100 branches. Stable branch measurement remains unavailable.
+
+This evidence and the clean-checkout results satisfy the Week 1 acceptance
+requirements. The Week 2 ABI, runtime linkage, and later provisional work
+remain at their scheduled milestones. Stop at the Day 7 closeout and await
+explicit authorization to begin Day 8.
