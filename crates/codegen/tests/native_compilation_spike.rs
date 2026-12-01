@@ -545,7 +545,7 @@ fn target_config_and_validation_paths() {
             if triple == "aarch64-unknown-linux-gnu"
     ));
 
-    // TargetLookup failure when a triple passes prefix/OS check but LLVM rejects it.
+    // A lookalike architecture must be rejected before creating an LLVM target.
     let bad_cfg = TargetConfig {
         triple: "x86_64bogus-unknown-linux-gnu".to_string(),
         cpu: "generic".to_string(),
@@ -553,11 +553,11 @@ fn target_config_and_validation_paths() {
         opt_level: OptLevel::Debug,
     };
     let lookup_err = create_target_machine(&bad_cfg)
-        .expect_err("bogus x86_64*linux triple must fail LLVM target lookup");
+        .expect_err("lookalike x86_64 architecture must be rejected");
     assert!(matches!(
         lookup_err,
-        CodegenError::TargetLookup { ref triple, ref message }
-            if triple == "x86_64bogus-unknown-linux-gnu" && !message.is_empty()
+        CodegenError::UnsupportedTargetTriple { ref triple }
+            if triple == "x86_64bogus-unknown-linux-gnu"
     ));
 }
 

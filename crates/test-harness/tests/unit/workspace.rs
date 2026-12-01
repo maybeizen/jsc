@@ -5,9 +5,11 @@ use super::*;
 #[test]
 fn workspace_creates_writes_and_cleans_up_on_drop() {
     let dir_path = {
-        let ws = TestWorkspace::new("unit test/label!").expect("create workspace");
+        let ws = TestWorkspace::new("unit_test/label!").expect("create workspace");
         assert!(ws.path().is_dir());
         assert!(!ws.is_preserved());
+        let name = ws.path().file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("njc-test-unit_test_label_-"));
         assert_eq!(ws.artifact_path("out.o"), ws.path().join("out.o"));
 
         let top_file = ws
