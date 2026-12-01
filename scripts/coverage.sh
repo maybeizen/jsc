@@ -4,12 +4,15 @@
 # Usage:
 #   scripts/coverage.sh                    Run combined (--workspace --all-targets) coverage + strict gate
 #   scripts/coverage.sh --unit             Run unit-test-only (--workspace --lib --bins) coverage report
+#   scripts/coverage.sh --branch           Run pinned-nightly (--branch) coverage + strict branch gate
 #   scripts/coverage.sh --check-json PATH  Verify an existing llvm-cov JSON report without running cargo
 #   scripts/coverage.sh --help             Show this help message
 #
 # Policy (GOAL.md §21):
 #   - Enforces exact raw integer missed == 0 for lines, functions, and regions across
 #     every first-party production file in crates/*/src/** (never rounded percentages).
+#   - In --branch mode, reads scripts/coverage-nightly.pin, runs in target/llvm-cov-branch/,
+#     and additionally requires non-zero workspace branches total with missed == 0.
 #   - Detects unexpectedly uninstrumented production files with executable code.
 #   - Explicitly reports `branches: unavailable (requires nightly toolchain)` when
 #     branch total is 0 on stable rustc, rather than claiming 100%.
@@ -20,6 +23,7 @@ REPO_ROOT="${NJC_COVERAGE_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$REPO_ROOT"
 
 MODE="combined"
+BRANCH_MODE=0
 CHECK_JSON_PATH=""
 
 usage() {
@@ -28,6 +32,7 @@ Usage: scripts/coverage.sh [OPTIONS]
 
 Options:
   --unit               Run unit-test-only coverage (--workspace --lib --bins)
+  --branch             Run pinned-nightly branch coverage (enforces branches missed == 0 and total > 0)
   --check-json <PATH>  Verify an existing llvm-cov JSON report without running cargo
   -h, --help           Show this help message
 EOF
@@ -36,11 +41,19 @@ EOF
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --unit)
-            if [[ "$MODE" != "combined" ]]; then
-                echo "error: --unit cannot be combined with --check-json" >&2
+            if [[ "$MODE" != "combined" || "$BRANCH_MODE" -eq 1 ]]; then
+                echo "error: --unit cannot be combined with --check-json or --branch" >&2
                 exit 2
             fi
             MODE="unit"
+            shift
+            ;;
+        --branch)
+            if [[ "$MODE" == "unit" ]]; then
+                echo "error: --branch cannot be combined with --unit" >&2
+                exit 2
+            fi
+            BRANCH_MODE=1
             shift
             ;;
         --check-json)
@@ -68,11 +81,29 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+read_nightly_pin() {
+    local pin_file="$REPO_ROOT/scripts/coverage-nightly.pin"
+    if [[ ! -f "$pin_file" ]]; then
+        echo "COVERAGE GATE ERROR: missing nightly pin file: $pin_file" >&2
+        return 1
+    fi
+    local line_count
+    line_count="$(wc -l < "$pin_file" | tr -d '[:space:]')"
+    local pin
+    pin="$(tr -d '\r' < "$pin_file" | sed -e 's/[[:space:]]*$//')"
+    if [[ -z "$pin" || "$line_count" -gt 1 || ! "$pin" =~ ^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+        echo "COVERAGE GATE ERROR: malformed nightly pin in $pin_file (expected single line 'nightly-YYYY-MM-DD', got: '$pin')" >&2
+        return 1
+    fi
+    printf '%s\n' "$pin"
+}
+
 verify_coverage_json() {
     local json_path="$1"
     local enforce_mode="$2" # "enforce" or "report-only"
+    local require_branches="${3:-0}" # "1" in --branch mode, "0" otherwise
 
-    python3 - "$REPO_ROOT" "$json_path" "$enforce_mode" <<'PYEOF'
+    python3 - "$REPO_ROOT" "$json_path" "$enforce_mode" "$require_branches" <<'PYEOF'
 import json
 import os
 import re
@@ -83,6 +114,7 @@ from pathlib import Path
 repo_root = Path(sys.argv[1]).resolve()
 json_path = Path(sys.argv[2])
 enforce_mode = sys.argv[3]
+require_branches = sys.argv[4] == "1"
 
 if not json_path.is_file():
     print(f"COVERAGE GATE ERROR: JSON report not found: {json_path}", file=sys.stderr)
@@ -443,6 +475,10 @@ print(f"{'WORKSPACE':<16} {wl:<24} {wf:<26} {wr:<24}")
 wb_cnt, wb_cov, wb_mis = workspace_totals["branches"]
 if wb_cnt == 0:
     print("branches: unavailable (requires nightly toolchain)")
+    if require_branches:
+        failures.append(
+            "UNINSTRUMENTED branches: workspace branch total is 0 in --branch mode"
+        )
 else:
     print(f"branches: {wb_cov}/{wb_cnt} (miss={wb_mis})")
 
@@ -459,13 +495,30 @@ if failures:
         print(f"  - {item}", file=sys.stderr)
     sys.exit(1)
 
-print("COVERAGE GATE PASSED: 0 missed lines, 0 missed functions, 0 missed regions across all expected first-party production files.")
+if require_branches or wb_cnt > 0:
+    print("COVERAGE GATE PASSED: 0 missed lines, 0 missed functions, 0 missed regions, 0 missed branches across all expected first-party production files.")
+else:
+    print("COVERAGE GATE PASSED: 0 missed lines, 0 missed functions, 0 missed regions across all expected first-party production files.")
 sys.exit(0)
 PYEOF
 }
 
 if [[ "$MODE" == "check-json" ]]; then
-    verify_coverage_json "$CHECK_JSON_PATH" "enforce"
+    verify_coverage_json "$CHECK_JSON_PATH" "enforce" "$BRANCH_MODE"
+    exit $?
+fi
+
+if [[ "$BRANCH_MODE" -eq 1 ]]; then
+    NIGHTLY_PIN="$(read_nightly_pin)"
+    mkdir -p target/llvm-cov-branch
+    export CARGO_TARGET_DIR="$REPO_ROOT/target/llvm-cov-branch"
+    echo "Running pinned-nightly branch coverage ($NIGHTLY_PIN, --workspace --all-targets --locked --branch)..."
+    cargo "+$NIGHTLY_PIN" llvm-cov clean --workspace --locked
+    cargo "+$NIGHTLY_PIN" llvm-cov --workspace --all-targets --locked --branch --no-report
+    cargo "+$NIGHTLY_PIN" llvm-cov report --branch
+    cargo "+$NIGHTLY_PIN" llvm-cov report --branch --json --summary-only --output-path target/llvm-cov-branch/summary.json
+    cargo "+$NIGHTLY_PIN" llvm-cov report --branch --lcov --output-path target/llvm-cov-branch/lcov.info
+    verify_coverage_json target/llvm-cov-branch/summary.json "enforce" "1"
     exit $?
 fi
 
@@ -477,7 +530,7 @@ if [[ "$MODE" == "unit" ]]; then
     cargo llvm-cov --workspace --lib --bins --locked --no-report
     cargo llvm-cov report
     cargo llvm-cov report --json --summary-only --output-path target/llvm-cov/unit-summary.json
-    verify_coverage_json target/llvm-cov/unit-summary.json "report-only"
+    verify_coverage_json target/llvm-cov/unit-summary.json "report-only" "0"
     exit $?
 fi
 
@@ -487,4 +540,4 @@ cargo llvm-cov --workspace --all-targets --locked --no-report
 cargo llvm-cov report
 cargo llvm-cov report --json --summary-only --output-path target/llvm-cov/summary.json
 cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
-verify_coverage_json target/llvm-cov/summary.json "enforce"
+verify_coverage_json target/llvm-cov/summary.json "enforce" "0"

@@ -314,6 +314,99 @@ assert_fail \
     "$TMP_DIR/fail_nightly_branches.json" \
     "UNCOVERED branches"
 
+assert_branch_json_pass() {
+    local label="$1"
+    local json_file="$2"
+    local expected_substr="$3"
+    local output
+    if ! output="$("$COVERAGE_SCRIPT" --branch --check-json "$json_file" 2>&1)"; then
+        echo "FAIL [$label]: expected exit 0, got non-zero" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -n "$expected_substr" ]] && [[ "$output" != *"$expected_substr"* ]]; then
+        echo "FAIL [$label]: expected output to contain '$expected_substr'" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "PASS [$label]"
+    pass_count=$((pass_count + 1))
+}
+
+assert_branch_json_fail() {
+    local label="$1"
+    local json_file="$2"
+    local expected_substr="$3"
+    local output
+    set +e
+    output="$("$COVERAGE_SCRIPT" --branch --check-json "$json_file" 2>&1)"
+    local rc=$?
+    set -e
+    if [[ "$rc" -eq 0 ]]; then
+        echo "FAIL [$label]: expected non-zero exit, got 0" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -n "$expected_substr" ]] && [[ "$output" != *"$expected_substr"* ]]; then
+        echo "FAIL [$label]: expected output to contain '$expected_substr'" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "PASS [$label] (correctly failed with exit $rc)"
+    pass_count=$((pass_count + 1))
+}
+
+assert_branch_pin_fail() {
+    local label="$1"
+    local repo_dir="$2"
+    local expected_substr="$3"
+    local output
+    set +e
+    output="$(NJC_COVERAGE_REPO_ROOT="$repo_dir" "$COVERAGE_SCRIPT" --branch 2>&1)"
+    local rc=$?
+    set -e
+    if [[ "$rc" -eq 0 ]]; then
+        echo "FAIL [$label]: expected non-zero exit, got 0" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -n "$expected_substr" ]] && [[ "$output" != *"$expected_substr"* ]]; then
+        echo "FAIL [$label]: expected output to contain '$expected_substr'" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "PASS [$label] (correctly failed with exit $rc)"
+    pass_count=$((pass_count + 1))
+}
+
+assert_branch_json_pass \
+    "branch mode: all branches covered" \
+    "$TMP_DIR/pass_nightly_branches.json" \
+    "0 missed branches"
+
+assert_branch_json_fail \
+    "branch mode: branch total 0 fails" \
+    "$TMP_DIR/pass.json" \
+    "UNINSTRUMENTED branches: workspace branch total is 0"
+
+assert_branch_json_fail \
+    "branch mode: missed branch fails" \
+    "$TMP_DIR/fail_nightly_branches.json" \
+    "UNCOVERED branches"
+
+mkdir -p "$TMP_DIR/missing_pin_repo/scripts"
+assert_branch_pin_fail \
+    "branch mode: missing nightly pin fails" \
+    "$TMP_DIR/missing_pin_repo" \
+    "missing nightly pin file"
+
+mkdir -p "$TMP_DIR/malformed_pin_repo/scripts"
+printf 'nightly-latest\n' > "$TMP_DIR/malformed_pin_repo/scripts/coverage-nightly.pin"
+assert_branch_pin_fail \
+    "branch mode: malformed nightly pin fails" \
+    "$TMP_DIR/malformed_pin_repo" \
+    "malformed nightly pin"
+
 NJC_COVERAGE_REPO_ROOT="$TMP_DIR/char_lit_repo" assert_pass \
     "char/byte-char literals + lifetimes + cfg(test) discovery pass" \
     "$TMP_DIR/pass_char_literals.json" \

@@ -4,9 +4,14 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -16,6 +21,7 @@ jobs:
   fmt:
     name: fmt
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # rustup reads rust-toolchain.toml and installs the pinned toolchain.
@@ -25,8 +31,12 @@ jobs:
   check:
     name: clippy + build + test
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
       - name: Install LLVM ${{ env.LLVM_VERSION }}
         run: |
           sudo apt-get update
@@ -53,8 +63,12 @@ jobs:
   coverage:
     name: coverage (100% raw-count gate)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
       - name: Install LLVM ${{ env.LLVM_VERSION }}
         run: |
           sudo apt-get update
@@ -93,4 +107,54 @@ jobs:
             target/llvm-cov/summary.json
             target/llvm-cov/unit-summary.json
             target/llvm-cov/lcov.info
+          if-no-files-found: warn
+
+  coverage-branch:
+    name: coverage-branch (pinned nightly)
+    # Dormant in Week 1 (manual workflow_dispatch only).
+    # Week 2 activation: remove this 'if:' line to run branch coverage on PRs and pushes.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install LLVM ${{ env.LLVM_VERSION }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo gpg --dearmor -o /usr/share/keyrings/apt-llvm-org.gpg
+          echo "deb [signed-by=/usr/share/keyrings/apt-llvm-org.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-${LLVM_VERSION} main" \
+            | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            "clang-${LLVM_VERSION}" \
+            "lld-${LLVM_VERSION}" \
+            "llvm-${LLVM_VERSION}-dev" \
+            "libpolly-${LLVM_VERSION}-dev" \
+            libzstd-dev
+          echo "/usr/lib/llvm-${LLVM_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Install pinned nightly toolchain for branch coverage
+        run: |
+          NIGHTLY_PIN="$(tr -d '\r\n' < scripts/coverage-nightly.pin)"
+          rustup toolchain install "$NIGHTLY_PIN" --profile minimal --component llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: coverage-branch
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.2
+      - name: Branch coverage gate (pinned nightly)
+        run: ./scripts/coverage.sh --branch
+      - name: Upload branch coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-branch-reports
+          path: |
+            target/llvm-cov-branch/summary.json
+            target/llvm-cov-branch/lcov.info
           if-no-files-found: warn
