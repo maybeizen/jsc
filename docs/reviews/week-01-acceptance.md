@@ -299,7 +299,7 @@ or high-severity findings. No Week 2 language features were introduced.
 ### Clean-worktree verification
 
 The code and workflow baseline was
-`7b4d91841009ad5e1d9466ab355469d69a020718`. The worktree was detached and
+`5bc0b7ba7b731e5fe50b2312da3a7bb337b6107b`. The worktree was detached and
 clean. `cargo fetch --locked` resolved dependencies without changes to the
 lockfile.
 
@@ -315,8 +315,8 @@ lockfile.
 | `bash -n scripts/coverage.sh scripts/test-coverage-gate.sh` | Passed |
 | `actionlint .github/workflows/ci.yml` | Passed with actionlint 1.7.12 |
 | `./scripts/test-coverage-gate.sh` | 14 passed |
-| `./scripts/coverage.sh --unit` | 972/984 lines, 107/108 functions, 895/906 regions |
-| `./scripts/coverage.sh` | 984/984 lines, 108/108 functions, 906/906 regions |
+| `./scripts/coverage.sh --unit` | 972/984 lines, 107/108 functions, 896/907 regions |
+| `./scripts/coverage.sh` | 984/984 lines, 108/108 functions, 907/907 regions |
 | `./scripts/coverage.sh --branch` | Same line, function, and region counts, plus 100/100 branches |
 
 Both combined gates passed on repeat from clean profiles, and the stable
@@ -324,3 +324,15 @@ unit report reproduced after a combined run. The
 [coverage measurements](../research/week-01/day6-coverage-and-ci.md)
 list per-crate counts, explain the production denominator change, and
 justify the integration-only CLI and native-linker paths.
+
+### Remote discovery and correction
+
+The first [push run](https://github.com/maybeizen/jsc/actions/runs/46557138482)
+and [manual run](https://github.com/maybeizen/jsc/actions/runs/46557136061) at
+`2faa7cd2a27ac120507e53f266f1f68c7fdf6d8a` exposed an Ubuntu portability
+failure. After an early child exit, a descendant kept the output pipe open
+for 30 seconds. The runner now passes an explicit option terminator to the
+external `kill` command before the negative process-group operand.
+Regression tests bound both timeout and early-exit duration and check that
+the descendant is gone or exited through Linux procfs. The local suites
+and both strict coverage gates passed again after the correction.

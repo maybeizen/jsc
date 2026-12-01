@@ -165,10 +165,10 @@ Analysis is recorded in
 
 ## Consequences
 
-- **Positive:** Zero SysV AMD64 `sret` hazards; zero hidden exception state;
-  every exit path trivially maintains balanced `RootFrame` push/pop (`ADR-0006`);
-  unsupported features cannot be silently swallowed by `try { ... } catch {}`;
-  distinct exit codes make differential and negative testing unambiguous.
+- **Positive:** Explicit returns avoid SysV AMD64 `sret` hazards and hidden
+  exception state. Root frames remain balanced on normal, throw, and
+  unsupported exits. A fatal internal exit bypasses the shadow stack.
+  Distinct exit codes make differential and negative testing unambiguous.
 - **Negative:** Every fallible call emits a branch on `eax` and writes its
   result through `out: *mut JsValue`. Acceptable overhead for v0.1; LLVM
   predicts the normal path cleanly.

@@ -7,8 +7,8 @@
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Local verification passed. Remote verification is tracked in the
   [Day 6 closeout](reviews/week-01-acceptance.md#17-day-6-closeout--2026-11-30).
-- **Weeks 1–2 gate:** Pending the separately authorized Week 2 native JavaScript
-  arithmetic and print slice.
+- **Weeks 1–2 gate:** Requires a native JavaScript arithmetic and print slice
+  after explicit Week 2 authorization.
 
 ## Completed (with evidence)
 
@@ -96,7 +96,7 @@
 - Passed 81 workspace tests, 17 release-profile native ELF integration tests,
   14 coverage-gate self-tests, formatting, Clippy, and locked debug and release
   builds. Stable and nightly combined coverage both measured 984/984 lines,
-  108/108 functions, and 906/906 regions. Nightly measured 100/100 branches.
+  108/108 functions, and 907/907 regions. Nightly measured 100/100 branches.
 - See the [Day 6 research note](research/week-01/day6-coverage-and-ci.md) for
   raw per-crate and unit-only results and reproducibility evidence.
 
