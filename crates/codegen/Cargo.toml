@@ -9,7 +9,11 @@ publish.workspace = true
 
 [dependencies]
 inkwell.workspace = true
+njc-ir = { path = "../ir" }
 njc-runtime-abi = { path = "../runtime-abi" }
+
+[dev-dependencies]
+njc-diagnostics = { path = "../diagnostics" }
 
 [lints]
 workspace = true

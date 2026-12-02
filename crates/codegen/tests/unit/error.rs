@@ -23,6 +23,13 @@ fn display_and_source_cover_all_variants() {
             false,
         ),
         (
+            CodegenError::IrVerification {
+                details: "function is missing entry block bb0".into(),
+            },
+            "missing entry block bb0",
+            false,
+        ),
+        (
             CodegenError::ModuleVerification {
                 message: "missing terminator".into(),
             },
@@ -64,6 +71,14 @@ fn display_and_source_cover_all_variants() {
             CodegenError::EmptyObjectList,
             "no input object files",
             false,
+        ),
+        (
+            CodegenError::InvalidRuntimeArchive {
+                path: PathBuf::from("/tmp/libnjc_runtime.a"),
+                source: io::Error::new(io::ErrorKind::InvalidData, "bad archive"),
+            },
+            "bad archive",
+            true,
         ),
         (
             CodegenError::LinkerSpawn {

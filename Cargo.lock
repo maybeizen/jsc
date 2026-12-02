@@ -384,6 +384,8 @@ name = "njc-codegen"
 version = "0.0.0"
 dependencies = [
  "inkwell",
+ "njc-diagnostics",
+ "njc-ir",
  "njc-runtime-abi",
 ]
 
@@ -453,7 +455,13 @@ version = "0.0.0"
 dependencies = [
  "inkwell",
  "njc-codegen",
+ "njc-diagnostics",
+ "njc-frontend",
+ "njc-ir",
+ "njc-lowering",
  "njc-runtime-abi",
+ "njc-semantics",
+ "oxc_allocator",
 ]
 
 [[package]]

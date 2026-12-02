@@ -8,6 +8,7 @@
 pub mod emit;
 pub mod error;
 pub mod linker;
+pub mod lower;
 pub mod target;
 
 pub use emit::{
@@ -16,6 +17,7 @@ pub use emit::{
 };
 pub use error::CodegenError;
 pub use linker::{LinkConfig, RuntimeArchive, link_executable, link_runtime_executable};
+pub use lower::lower_ir_to_module;
 pub use target::{
     OptLevel, TargetConfig, configure_module, create_target_machine, init_x86_target_once,
     validate_linux_x86_64_triple,

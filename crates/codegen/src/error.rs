@@ -20,6 +20,11 @@ pub enum CodegenError {
         /// The error message reported by LLVM.
         message: String,
     },
+    /// NativeJS IR verification failed prior to LLVM lowering.
+    IrVerification {
+        /// Joined verification diagnostics reported by `njc_ir::verify_program`.
+        details: String,
+    },
     /// LLVM module verification failed prior to optimization or object emission.
     ModuleVerification {
         /// The verification diagnostic message reported by LLVM.
@@ -90,6 +95,9 @@ impl fmt::Display for CodegenError {
             Self::TargetLookup { triple, message } => {
                 write!(f, "failed to resolve LLVM target for `{triple}`: {message}")
             }
+            Self::IrVerification { details } => {
+                write!(f, "IR verification failed before LLVM lowering: {details}")
+            }
             Self::ModuleVerification { message } => {
                 write!(f, "LLVM module verification failed: {message}")
             }
@@ -146,6 +154,7 @@ impl Error for CodegenError {
             | Self::LinkerSpawn { source, .. } => Some(source),
             Self::UnsupportedTargetTriple { .. }
             | Self::TargetLookup { .. }
+            | Self::IrVerification { .. }
             | Self::ModuleVerification { .. }
             | Self::PassExecution { .. }
             | Self::ObjectEmission { .. }
