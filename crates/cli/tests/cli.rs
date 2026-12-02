@@ -52,12 +52,9 @@ fn unknown_argument_is_rejected() {
 }
 
 #[test]
-fn unimplemented_subcommands_and_positional_files_are_rejected() {
+fn unimplemented_subcommands_and_unexpected_args_are_rejected() {
     for args in [
-        vec!["build"],
-        vec!["build", "main.js", "-o", "out/main"],
         vec!["run", "main.js"],
-        vec!["check", "main.js"],
         vec!["main.js"],
         vec!["--config", "njc.toml"],
     ] {
@@ -76,4 +73,44 @@ fn unimplemented_subcommands_and_positional_files_are_rejected() {
             "expected diagnostic on stderr for rejected args {args:?}"
         );
     }
+}
+
+#[test]
+fn build_and_check_subcommands_expose_help_and_validate_playground_source() {
+    for sub in ["build", "check"] {
+        let out = njc().args([sub, "--help"]).output().expect("spawn njc");
+        assert!(out.status.success(), "{sub} --help failed");
+        assert!(out.stderr.is_empty());
+        assert!(String::from_utf8(out.stdout).unwrap().contains(sub));
+    }
+
+    let playground = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("js-comp-test");
+    let check_out = njc()
+        .current_dir(&playground)
+        .arg("check")
+        .output()
+        .expect("spawn njc check");
+    assert!(
+        check_out.status.success(),
+        "njc check failed: {}",
+        String::from_utf8_lossy(&check_out.stderr)
+    );
+
+    let ir_out = njc()
+        .current_dir(&playground)
+        .args(["build", "--emit", "ir"])
+        .output()
+        .expect("spawn njc build --emit ir");
+    assert!(
+        ir_out.status.success(),
+        "njc build --emit ir failed: {}",
+        String::from_utf8_lossy(&ir_out.stderr)
+    );
+    assert!(
+        String::from_utf8(ir_out.stdout)
+            .unwrap()
+            .contains("add.f64")
+    );
 }

@@ -1,15 +1,7 @@
-//! Command-line driver for NativeJS (`njc`), the Native JavaScript Compiler.
-//!
-//! Only `--version` and `--help` exist today. Subcommands (`build`, `run`,
-//! `check`) are added with their milestones (GOAL.md §10).
+//! Command-line binary entrypoint for NativeJS (`njc`), the Native JavaScript Compiler.
 
-use clap::Parser;
+#![forbid(unsafe_code)]
 
-/// NativeJS (`njc`) — Native JavaScript Compiler.
-#[derive(Debug, Parser)]
-#[command(name = "njc", version, about)]
-struct Cli {}
-
-fn main() {
-    let _cli = Cli::parse();
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(njc_cli::run_process())
 }

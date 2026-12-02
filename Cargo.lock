@@ -377,6 +377,15 @@ name = "njc-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "inkwell",
+ "njc-codegen",
+ "njc-diagnostics",
+ "njc-frontend",
+ "njc-ir",
+ "njc-lowering",
+ "njc-semantics",
+ "njc-test-harness",
+ "oxc_allocator",
 ]
 
 [[package]]
