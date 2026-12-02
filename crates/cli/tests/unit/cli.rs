@@ -61,10 +61,22 @@ fn check_command_handles_explicit_config_implicit_config_missing_input_and_error
             .contains("missing input")
     );
 
-    // Explicit valid input -> EXIT_OK.
+    // Explicit valid input -> EXIT_OK with progress & success lines.
     err.clear();
     assert_eq!(
         run_with_io(["njc", "check", "main.js"], &dir, &mut out, &mut err),
+        EXIT_OK
+    );
+    let check_log = String::from_utf8(err.clone()).unwrap();
+    assert!(check_log.contains("Parsing main.js"));
+    assert!(check_log.contains("Analyzing main.js"));
+    assert!(check_log.contains("Lowering NativeJS IR"));
+    assert!(check_log.contains("Checked `main.js`"));
+
+    // Explicit valid input with --quiet -> EXIT_OK with empty stderr.
+    err.clear();
+    assert_eq!(
+        run_with_io(["njc", "check", "-q", "main.js"], &dir, &mut out, &mut err),
         EXIT_OK
     );
     assert!(err.is_empty());
@@ -89,7 +101,11 @@ fn check_command_handles_explicit_config_implicit_config_missing_input_and_error
         run_with_io(["njc", "check"], &dir, &mut out, &mut err),
         EXIT_OK
     );
-    assert!(err.is_empty());
+    assert!(
+        String::from_utf8(err.clone())
+            .unwrap()
+            .contains("Checked `main.js`")
+    );
 
     // Semantic/syntax error -> exit 1.
     let bad = dir.join("bad.js");
@@ -148,7 +164,7 @@ fn build_command_emits_ir_llvm_ir_obj_and_handles_config_and_usage_errors() {
             .contains("--runtime-archive")
     );
 
-    // --emit ir to stdout.
+    // --emit ir to stdout (progress on stderr, pure IR on stdout).
     out.clear();
     err.clear();
     assert_eq!(
@@ -161,7 +177,63 @@ fn build_command_emits_ir_llvm_ir_obj_and_handles_config_and_usage_errors() {
         EXIT_OK
     );
     assert!(String::from_utf8(out.clone()).unwrap().contains("add.f64"));
+    assert!(
+        String::from_utf8(err.clone())
+            .unwrap()
+            .contains("Finished NativeJS IR (stdout)")
+    );
+
+    // --emit ir --quiet suppresses stderr while keeping stdout IR intact.
+    out.clear();
+    err.clear();
+    assert_eq!(
+        run_with_io(
+            ["njc", "build", "main.js", "--emit", "ir", "--quiet"],
+            &dir,
+            &mut out,
+            &mut err
+        ),
+        EXIT_OK
+    );
+    assert!(String::from_utf8(out.clone()).unwrap().contains("add.f64"));
     assert!(err.is_empty());
+
+    // --emit ir -o out.ir and --emit llvm-ir -o out.ll cover file success messages.
+    out.clear();
+    err.clear();
+    assert_eq!(
+        run_with_io(
+            ["njc", "build", "main.js", "--emit", "ir", "-o", "out.ir"],
+            &dir,
+            &mut out,
+            &mut err
+        ),
+        EXIT_OK
+    );
+    assert!(
+        String::from_utf8(err.clone())
+            .unwrap()
+            .contains("Finished NativeJS IR `out.ir`")
+    );
+
+    out.clear();
+    err.clear();
+    assert_eq!(
+        run_with_io(
+            [
+                "njc", "build", "main.js", "--emit", "llvm-ir", "-o", "out.ll",
+            ],
+            &dir,
+            &mut out,
+            &mut err
+        ),
+        EXIT_OK
+    );
+    assert!(
+        String::from_utf8(err.clone())
+            .unwrap()
+            .contains("Finished debug LLVM IR `out.ll`")
+    );
 
     // --emit llvm-ir --release to stdout.
     out.clear();
@@ -277,7 +349,7 @@ fn build_command_emits_ir_llvm_ir_obj_and_handles_config_and_usage_errors() {
 }
 
 #[test]
-fn default_output_from_input_and_cwd_fallback_work() {
+fn default_output_from_input_and_cwd_and_status_formatting_work() {
     assert_eq!(
         default_output_from_input(Path::new("/tmp"), Path::new("/"), None),
         PathBuf::from("/tmp/a.out")
@@ -290,4 +362,39 @@ fn default_output_from_input_and_cwd_fallback_work() {
         resolve_cwd(Err(io::Error::other("no cwd"))),
         PathBuf::from(".")
     );
+
+    let mut buf = Vec::new();
+    write_stage_line(
+        &mut buf,
+        CompileStage::Linking,
+        "main.js",
+        Some("out/main"),
+        OptLevel::Debug,
+    );
+    write_stage_line(
+        &mut buf,
+        CompileStage::Linking,
+        "main.js",
+        None,
+        OptLevel::Release,
+    );
+    write_build_success(
+        &mut buf,
+        EmitKind::Executable,
+        OptLevel::Release,
+        Some("out/main"),
+        Duration::from_millis(40),
+    );
+    write_build_success(
+        &mut buf,
+        EmitKind::Executable,
+        OptLevel::Debug,
+        None,
+        Duration::from_millis(10),
+    );
+    let rendered = String::from_utf8(buf).unwrap();
+    assert!(rendered.contains("Linking out/main (static njc-runtime)"));
+    assert!(rendered.contains("Linking executable (static njc-runtime)"));
+    assert!(rendered.contains("Finished release executable `out/main` in 0.04s"));
+    assert!(rendered.contains("Finished debug build in 0.01s"));
 }

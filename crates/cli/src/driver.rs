@@ -42,6 +42,23 @@ pub enum EmitKind {
     Object,
 }
 
+/// Ordered compilation stages reported to progress observers during a build or check.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CompileStage {
+    /// Reading and parsing strict-mode JavaScript with Oxc.
+    Parsing,
+    /// Validating week-2 semantics and host bindings.
+    Analyzing,
+    /// Lowering the semantic model into verified NativeJS IR.
+    LoweringIr,
+    /// Lowering verified NativeJS IR into a verified LLVM module.
+    LoweringLlvm,
+    /// Running LLVM target emission to a native ELF64 object file.
+    EmittingObject,
+    /// Linking the native object file with the static NativeJS runtime archive.
+    Linking,
+}
+
 /// Complete compilation request passed to [`compile`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompileRequest {
@@ -251,7 +268,20 @@ pub fn discover_runtime_archive_from_env(
 /// Returns [`DriverError::SourceInput`] on I/O or UTF-8 failure, or
 /// [`DriverError::Diagnostics`] if any compiler phase reports diagnostics.
 pub fn check_source(input_path: &Path) -> Result<(), DriverError> {
-    compile_to_ir(input_path).map(|_| ())
+    check_source_with_observer(input_path, &mut |_| {})
+}
+
+/// Validates a JavaScript source file while reporting each [`CompileStage`] to `on_stage`.
+///
+/// # Errors
+///
+/// Returns [`DriverError::SourceInput`] on I/O or UTF-8 failure, or
+/// [`DriverError::Diagnostics`] if any compiler phase reports diagnostics.
+pub fn check_source_with_observer(
+    input_path: &Path,
+    on_stage: &mut dyn FnMut(CompileStage),
+) -> Result<(), DriverError> {
+    compile_to_ir(input_path, on_stage).map(|_| ())
 }
 
 /// Compiles a JavaScript source file according to `request` using failure-safe
@@ -268,8 +298,21 @@ pub fn check_source(input_path: &Path) -> Result<(), DriverError> {
 /// compiler diagnostics, runtime-archive discovery failure, LLVM/linker errors,
 /// or filesystem I/O errors.
 pub fn compile(request: &CompileRequest) -> Result<CompileOutput, DriverError> {
+    compile_with_observer(request, &mut |_| {})
+}
+
+/// Compiles a JavaScript source file according to `request` while reporting
+/// each [`CompileStage`] to `on_stage`.
+///
+/// # Errors
+///
+/// Returns the same [`DriverError`] variants as [`compile`].
+pub fn compile_with_observer(
+    request: &CompileRequest,
+    on_stage: &mut dyn FnMut(CompileStage),
+) -> Result<CompileOutput, DriverError> {
     let output_path = validate_output_path(request)?;
-    compile_validated(request, output_path).inspect_err(|_| {
+    compile_validated(request, output_path, on_stage).inspect_err(|_| {
         if let Some(path) = output_path {
             let _ = fs::remove_file(path);
         }
@@ -279,16 +322,17 @@ pub fn compile(request: &CompileRequest) -> Result<CompileOutput, DriverError> {
 fn compile_validated(
     request: &CompileRequest,
     output_path: Option<&Path>,
+    on_stage: &mut dyn FnMut(CompileStage),
 ) -> Result<CompileOutput, DriverError> {
-    let ir = compile_to_ir(&request.input_path)?;
+    let ir = compile_to_ir(&request.input_path, on_stage)?;
 
     match request.emit {
         EmitKind::Ir => publish_text_output(output_path, format_program(&ir)),
-        EmitKind::LlvmIr => emit_llvm_ir_text(&ir, request.opt_level)
+        EmitKind::LlvmIr => emit_llvm_ir_text(&ir, request.opt_level, on_stage)
             .and_then(|llvm_ir| publish_text_output(output_path, llvm_ir)),
         EmitKind::Object => {
             let destination = output_path.expect("validated output path for object emission");
-            emit_object_artifact(&ir, request.opt_level, destination)
+            emit_object_artifact(&ir, request.opt_level, destination, on_stage)
         }
         EmitKind::Executable => {
             let destination = output_path.expect("validated output path for executable emission");
@@ -297,12 +341,17 @@ fn compile_validated(
                 request.opt_level,
                 request.runtime_archive.as_ref(),
                 destination,
+                on_stage,
             )
         }
     }
 }
 
-fn compile_to_ir(input_path: &Path) -> Result<IrProgram, DriverError> {
+fn compile_to_ir(
+    input_path: &Path,
+    on_stage: &mut dyn FnMut(CompileStage),
+) -> Result<IrProgram, DriverError> {
+    on_stage(CompileStage::Parsing);
     let mut sources = SourceMap::new();
     let source_id = sources
         .read_path(input_path)
@@ -322,13 +371,20 @@ fn compile_to_ir(input_path: &Path) -> Result<IrProgram, DriverError> {
     let semantic = {
         let allocator = Allocator::default();
         let parsed = parse_and_validate(&allocator, source).map_err(map_diags)?;
+        on_stage(CompileStage::Analyzing);
         analyze(&parsed).map_err(map_diags)?
     };
 
+    on_stage(CompileStage::LoweringIr);
     lower_program(&semantic).map_err(map_diags)
 }
 
-fn emit_llvm_ir_text(ir: &IrProgram, opt_level: OptLevel) -> Result<String, DriverError> {
+fn emit_llvm_ir_text(
+    ir: &IrProgram,
+    opt_level: OptLevel,
+    on_stage: &mut dyn FnMut(CompileStage),
+) -> Result<String, DriverError> {
+    on_stage(CompileStage::LoweringLlvm);
     let context = Context::create();
     TargetConfig::host_linux_x86_64(opt_level)
         .and_then(|target_config| {
@@ -348,7 +404,9 @@ fn emit_temp_object(
     ir: &IrProgram,
     opt_level: OptLevel,
     temp_dir: &TempBuildDir,
+    on_stage: &mut dyn FnMut(CompileStage),
 ) -> Result<PathBuf, DriverError> {
+    on_stage(CompileStage::LoweringLlvm);
     let context = Context::create();
     let obj_path = temp_dir.path().join("module.o");
     TargetConfig::host_linux_x86_64(opt_level)
@@ -356,6 +414,7 @@ fn emit_temp_object(
             create_target_machine(&target_config).and_then(|target_machine| {
                 lower_ir_to_module(&context, ir, &target_config, &target_machine).and_then(
                     |module| {
+                        on_stage(CompileStage::EmittingObject);
                         compile_module_to_object(&module, &target_machine, opt_level, &obj_path)
                             .map(|()| obj_path)
                     },
@@ -369,9 +428,10 @@ fn emit_object_artifact(
     ir: &IrProgram,
     opt_level: OptLevel,
     destination: &Path,
+    on_stage: &mut dyn FnMut(CompileStage),
 ) -> Result<CompileOutput, DriverError> {
     TempBuildDir::new().and_then(|temp_dir| {
-        emit_temp_object(ir, opt_level, &temp_dir)
+        emit_temp_object(ir, opt_level, &temp_dir, on_stage)
             .and_then(|obj_path| publish_file(&obj_path, destination))
             .map(|()| CompileOutput {
                 output_path: Some(destination.to_path_buf()),
@@ -385,11 +445,13 @@ fn emit_executable_artifact(
     opt_level: OptLevel,
     explicit_runtime: Option<&RuntimeArchive>,
     destination: &Path,
+    on_stage: &mut dyn FnMut(CompileStage),
 ) -> Result<CompileOutput, DriverError> {
     discover_runtime_archive_from_env(explicit_runtime).and_then(|runtime| {
         TempBuildDir::new().and_then(|temp_dir| {
-            emit_temp_object(ir, opt_level, &temp_dir).and_then(|obj_path| {
+            emit_temp_object(ir, opt_level, &temp_dir, on_stage).and_then(|obj_path| {
                 prepare_staging_file(destination).and_then(|staging| {
+                    on_stage(CompileStage::Linking);
                     let link_config =
                         LinkConfig::with_clang(vec![obj_path], staging.path().to_path_buf());
                     link_runtime_executable(&link_config, &runtime)

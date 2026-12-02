@@ -337,11 +337,21 @@ fn assert_build_succeeded(output: &Output, label: &str) {
         "unexpected njc build stdout for {label}: {}",
         String::from_utf8_lossy(&output.stdout)
     );
-    assert!(
-        output.stderr.is_empty(),
-        "unexpected njc build stderr for {label}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        "Parsing ",
+        "Analyzing ",
+        "Lowering NativeJS IR",
+        "Codegen LLVM IR",
+        "Emitting native object file",
+        "Linking ",
+        "Finished ",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "expected `{expected}` in njc build stderr for {label}, got:\n{stderr}"
+        );
+    }
 }
 
 #[derive(Clone, Copy)]

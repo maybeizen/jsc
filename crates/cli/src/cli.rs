@@ -7,12 +7,15 @@
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use njc_codegen::{OptLevel, RuntimeArchive};
 
 use crate::config::{LoadedConfig, load_config};
-use crate::driver::{CompileRequest, EmitKind, check_source, compile};
+use crate::driver::{
+    CompileRequest, CompileStage, EmitKind, check_source_with_observer, compile_with_observer,
+};
 
 /// Exit code for successful CLI execution.
 pub const EXIT_OK: u8 = 0;
@@ -69,6 +72,9 @@ struct BuildArgs {
     /// Compile with release LLVM optimizations (`default<O2>`).
     #[arg(long)]
     release: bool,
+    /// Suppress build progress and success status messages on stderr.
+    #[arg(short = 'q', long = "quiet")]
+    quiet: bool,
     /// Artifact kind to emit.
     #[arg(long, value_enum, default_value_t = EmitArg::Exe)]
     emit: EmitArg,
@@ -87,6 +93,9 @@ struct BuildArgs {
 struct CheckArgs {
     /// Input JavaScript source file (overrides `project.entry` from `njc.toml`).
     input: Option<PathBuf>,
+    /// Suppress progress and success status messages on stderr.
+    #[arg(short = 'q', long = "quiet")]
+    quiet: bool,
     /// Path to an `njc.toml` project configuration file.
     #[arg(long)]
     config: Option<PathBuf>,
@@ -131,12 +140,7 @@ where
     }
 }
 
-fn run_build<W1: Write, W2: Write>(
-    args: BuildArgs,
-    cwd: &Path,
-    stdout: &mut W1,
-    stderr: &mut W2,
-) -> u8 {
+fn run_build(args: BuildArgs, cwd: &Path, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let loaded = match load_config(args.config.as_deref(), cwd) {
         Ok(loaded) => loaded,
         Err(err) => {
@@ -187,6 +191,10 @@ fn run_build<W1: Write, W2: Write>(
         protected_paths.push(cfg.config_path.clone());
     }
 
+    let input_display = format_display_path(cwd, &input_path);
+    let output_display = output_path.as_deref().map(|p| format_display_path(cwd, p));
+    let quiet = args.quiet;
+
     let request = CompileRequest {
         input_path,
         output_path,
@@ -196,10 +204,32 @@ fn run_build<W1: Write, W2: Write>(
         runtime_archive,
     };
 
-    match compile(&request) {
+    let started = Instant::now();
+    let result = compile_with_observer(&request, &mut |stage| {
+        if !quiet {
+            write_stage_line(
+                stderr,
+                stage,
+                &input_display,
+                output_display.as_deref(),
+                opt_level,
+            );
+        }
+    });
+
+    match result {
         Ok(output) => {
             if let Some(text) = output.text_output {
                 let _ = write!(stdout, "{text}");
+            }
+            if !quiet {
+                write_build_success(
+                    stderr,
+                    emit,
+                    opt_level,
+                    output_display.as_deref(),
+                    started.elapsed(),
+                );
             }
             EXIT_OK
         }
@@ -210,7 +240,7 @@ fn run_build<W1: Write, W2: Write>(
     }
 }
 
-fn run_check<W2: Write>(args: CheckArgs, cwd: &Path, stderr: &mut W2) -> u8 {
+fn run_check(args: CheckArgs, cwd: &Path, stderr: &mut dyn Write) -> u8 {
     let loaded = match load_config(args.config.as_deref(), cwd) {
         Ok(loaded) => loaded,
         Err(err) => {
@@ -227,13 +257,107 @@ fn run_check<W2: Write>(args: CheckArgs, cwd: &Path, stderr: &mut W2) -> u8 {
         }
     };
 
-    match check_source(&input_path) {
-        Ok(()) => EXIT_OK,
+    let input_display = format_display_path(cwd, &input_path);
+    let quiet = args.quiet;
+    let started = Instant::now();
+    let result = check_source_with_observer(&input_path, &mut |stage| {
+        if !quiet {
+            write_stage_line(stderr, stage, &input_display, None, OptLevel::Debug);
+        }
+    });
+
+    match result {
+        Ok(()) => {
+            if !quiet {
+                let _ = writeln!(
+                    stderr,
+                    "   Checked `{input_display}` in {:.2}s",
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            EXIT_OK
+        }
         Err(err) => {
             let _ = writeln!(stderr, "{err}");
             err.exit_code()
         }
     }
+}
+
+fn opt_level_label(opt_level: OptLevel) -> &'static str {
+    match opt_level {
+        OptLevel::Debug => "debug",
+        OptLevel::Release => "release",
+    }
+}
+
+fn format_display_path(cwd: &Path, path: &Path) -> String {
+    path.strip_prefix(cwd).unwrap_or(path).display().to_string()
+}
+
+fn write_stage_line(
+    stderr: &mut dyn Write,
+    stage: CompileStage,
+    input: &str,
+    output: Option<&str>,
+    opt_level: OptLevel,
+) {
+    let profile = opt_level_label(opt_level);
+    let _ = match stage {
+        CompileStage::Parsing => writeln!(stderr, "   Parsing {input}"),
+        CompileStage::Analyzing => writeln!(stderr, " Analyzing {input} (strict script)"),
+        CompileStage::LoweringIr => writeln!(stderr, "  Lowering NativeJS IR (verified)"),
+        CompileStage::LoweringLlvm => {
+            writeln!(
+                stderr,
+                "   Codegen LLVM IR ({profile}, x86_64-unknown-linux-gnu)"
+            )
+        }
+        CompileStage::EmittingObject => writeln!(stderr, "  Emitting native object file"),
+        CompileStage::Linking => {
+            let target = output.unwrap_or("executable");
+            writeln!(stderr, "   Linking {target} (static njc-runtime)")
+        }
+    };
+}
+
+fn write_build_success(
+    stderr: &mut dyn Write,
+    emit: EmitKind,
+    opt_level: OptLevel,
+    output: Option<&str>,
+    elapsed: Duration,
+) {
+    let profile = opt_level_label(opt_level);
+    let secs = elapsed.as_secs_f64();
+    let _ = match (emit, output) {
+        (EmitKind::Executable, Some(path)) => {
+            writeln!(
+                stderr,
+                "  Finished {profile} executable `{path}` in {secs:.2}s"
+            )
+        }
+        (EmitKind::Object, Some(path)) => {
+            writeln!(stderr, "  Finished {profile} object `{path}` in {secs:.2}s")
+        }
+        (EmitKind::Ir, Some(path)) => {
+            writeln!(stderr, "  Finished NativeJS IR `{path}` in {secs:.2}s")
+        }
+        (EmitKind::Ir, None) => writeln!(stderr, "  Finished NativeJS IR (stdout) in {secs:.2}s"),
+        (EmitKind::LlvmIr, Some(path)) => {
+            writeln!(
+                stderr,
+                "  Finished {profile} LLVM IR `{path}` in {secs:.2}s"
+            )
+        }
+        (EmitKind::LlvmIr, None) => {
+            writeln!(
+                stderr,
+                "  Finished {profile} LLVM IR (stdout) in {secs:.2}s"
+            )
+        }
+        (_, None) => writeln!(stderr, "  Finished {profile} build in {secs:.2}s"),
+    };
 }
 
 fn resolve_runtime_override(
