@@ -3,7 +3,7 @@
 ## Current state
 
 - **Date:** 2026-12-01
-- **Week:** 2 (Day 10 semantic analysis, IR, and AST-to-IR lowering complete).
+- **Week:** 2 (Day 11 LLVM lowering and native runtime operations complete).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
   checkout and both exact-SHA GitHub Actions workflows.
@@ -161,6 +161,26 @@
 - Recorded Week 2 research in
   [Day 10 semantics and IR research](research/week-02/day10-semantics-and-ir.md).
 
+## Day 11 LLVM lowering and native runtime operations
+
+- Extended `njc-runtime-abi` with `RUNTIME_CONSOLE_LOG_SYMBOL` (`njc_rt_console_log`)
+  and `RUNTIME_NUMBER_EXP_SYMBOL` (`njc_rt_number_exp`) and their C ABI signatures.
+- Implemented `njc-runtime` operations (`format_ecmascript_number` per ECMA-262
+  §6.1.6.1.20, `njc_rt_number_exp` per §6.1.6.1.3, and panic-contained fallible
+  `njc_rt_console_log` / `write_console_log`).
+- Implemented production NativeJS IR -> LLVM IR lowering (`lower_ir_to_module`)
+  in `njc-codegen`, verifying IR first, preserving strict IEEE-754 semantics
+  (zero fast-math flags, bit-exact `f64` constants), lowering `console.log`
+  calls with completion-status propagation, and verifying emitted LLVM modules.
+- Added end-to-end native JS execution & differential verification against
+  pinned Node.js `v26.13.1` in `crates/test-harness/tests/native_js_execution.rs`
+  (compiling `"use strict"; console.log(20 + 22);` and 7 numeric/formatting
+  fixtures to standalone PIE ELF64 executables, running in `EnvMode::Clean`
+  after deleting the runtime archive directory, matching Node byte-for-byte in
+  both Debug and Release).
+- Recorded Week 2 research in
+  [Day 11 LLVM lowering and runtime research](research/week-02/day11-llvm-lowering-and-runtime.md).
+
 ## Deferred work
 
 - Maintainer confirmation of the empirically verified ABI and GNU linker
@@ -172,4 +192,4 @@
 
 ## Next authorized tasks
 
-Day 10 is complete. Wait for explicit maintainer authorization to begin Day 11.
+Day 11 is complete. Wait for explicit maintainer authorization to begin Day 12.

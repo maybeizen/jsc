@@ -77,6 +77,19 @@ interpreter `/lib64/ld-linux-x86-64.so.2`. The generated program carries the
 runtime code in the ELF. It can execute after the archive and original build
 directory have been removed.
 
+## Runtime operations (Week 2 Day 11)
+
+- `unsafe extern "C" fn njc_rt_console_log(args: *const JsValue, count: usize) -> CompletionStatus`:
+  Formats `TAG_NUMBER` (ECMA-262 §6.1.6.1.20 `Number::toString(x, 10)`, so `-0`
+  formats as `"0"`) and `TAG_UNDEFINED` (`"undefined"`) as space-separated
+  values with a trailing newline to stdout. Returns `COMPLETION_NORMAL` (0) on
+  success, `COMPLETION_FATAL_UNSUPPORTED` (2) for unsupported tags before
+  writing any bytes, or `COMPLETION_FATAL_INTERNAL` (3) on null `args` with
+  `count > 0`, stdout write/flush failure, or a caught Rust panic.
+- `extern "C" fn njc_rt_number_exp(base: f64, exp: f64) -> f64`:
+  Pure, non-panicking ECMA-262 §6.1.6.1.3 `Number::exponentiate` helper
+  handling `NaN ** ±0 === 1`, `1 ** NaN === NaN`, and `±1 ** ±Infinity === NaN`.
+
 ## Verification
 
 The six runtime and ABI unit tests cover layout, tag and status constants,

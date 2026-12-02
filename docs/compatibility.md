@@ -23,8 +23,14 @@ Week 2 Day 10 implemented `njc-semantics`, `njc-ir`, and `njc-lowering` to
 validate and lower the Week 2 numeric arithmetic + `console.log(...)` subset
 into verified language IR (see
 [Day 10 semantics and IR research](research/week-02/day10-semantics-and-ir.md)).
-End-to-end LLVM lowering and native execution for JavaScript features remain
-`Not started` below until their respective milestones land.
+Week 2 Day 11 implemented production LLVM lowering (`lower_ir_to_module`) and
+minimal native runtime operations (`njc_rt_console_log`, `njc_rt_number_exp`),
+demonstrating standalone native PIE ELF64 execution of the Week 2 numeric
+arithmetic + `console.log(...)` subset matching pinned Node.js `v26.13.1` in
+both Debug and Release (see
+[Day 11 LLVM lowering and runtime research](research/week-02/day11-llvm-lowering-and-runtime.md)).
+Full CLI orchestration remains assigned to Day 12, and broader JavaScript
+features remain `Not started` below until their respective milestones land.
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|
