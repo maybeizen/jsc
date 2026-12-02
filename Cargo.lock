@@ -406,10 +406,20 @@ dependencies = [
 [[package]]
 name = "njc-ir"
 version = "0.0.0"
+dependencies = [
+ "njc-diagnostics",
+]
 
 [[package]]
 name = "njc-lowering"
 version = "0.0.0"
+dependencies = [
+ "njc-diagnostics",
+ "njc-frontend",
+ "njc-ir",
+ "njc-semantics",
+ "oxc_allocator",
+]
 
 [[package]]
 name = "njc-optimize"
@@ -429,6 +439,13 @@ version = "0.0.0"
 [[package]]
 name = "njc-semantics"
 version = "0.0.0"
+dependencies = [
+ "njc-diagnostics",
+ "njc-frontend",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_span",
+]
 
 [[package]]
 name = "njc-test-harness"

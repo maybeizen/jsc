@@ -19,8 +19,12 @@ directive prologue, as specified in
 implemented the production `njc-frontend` and `njc-diagnostics` crates for
 strict-script parsing, early-error validation, and Week 2 syntax subset
 classification (see [Day 9 frontend research](research/week-02/day9-frontend-and-oxc.md)).
-End-to-end semantic analysis, IR lowering, and native execution for JavaScript
-features remain `Not started` below until their respective milestones land.
+Week 2 Day 10 implemented `njc-semantics`, `njc-ir`, and `njc-lowering` to
+validate and lower the Week 2 numeric arithmetic + `console.log(...)` subset
+into verified language IR (see
+[Day 10 semantics and IR research](research/week-02/day10-semantics-and-ir.md)).
+End-to-end LLVM lowering and native execution for JavaScript features remain
+`Not started` below until their respective milestones land.
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|

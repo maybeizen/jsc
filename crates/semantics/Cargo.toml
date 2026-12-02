@@ -8,6 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+njc-diagnostics = { path = "../diagnostics" }
+njc-frontend = { path = "../frontend" }
+oxc_ast.workspace = true
+oxc_span.workspace = true
+
+[dev-dependencies]
+oxc_allocator.workspace = true
 
 [lints]
 workspace = true

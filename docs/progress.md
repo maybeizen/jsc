@@ -3,7 +3,7 @@
 ## Current state
 
 - **Date:** 2026-12-01
-- **Week:** 2 (Day 9 production JavaScript frontend complete).
+- **Week:** 2 (Day 10 semantic analysis, IR, and AST-to-IR lowering complete).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
   checkout and both exact-SHA GitHub Actions workflows.
@@ -142,6 +142,25 @@
   (`vm.Script`) and recorded Week 2 research in
   [Day 9 frontend research](research/week-02/day9-frontend-and-oxc.md).
 
+## Day 10 semantic analysis, IR, and lowering
+
+- Implemented `njc-semantics` (`SemanticProgram`, `SemanticStmt`, `SemanticExpr`,
+  `SemanticType::{Number, Undefined}`, `HostBinding::ConsoleLog`, and `analyze`),
+  validating Week 2 numeric/arithmetic expressions and resolving `console.log(...)`
+  while rejecting general identifiers, member accesses, and non-Number operands
+  with `NJC-0300` (`UnsupportedSyntax`).
+- Implemented `njc-ir` (`ValueId`, `BlockId`, `ValueCategory::{Number, Dynamic}`,
+  `BinaryArithOp`, `HostOp::ConsoleLog`, `Instruction`, `Terminator::ReturnNormal`,
+  `verify_program`, and deterministic `format_program`) with zero Oxc or LLVM
+  dependencies.
+- Implemented `njc-lowering` (`lower_program`) translating `SemanticProgram` into
+  verified `IrProgram` in strict left-to-right evaluation order without constant
+  folding, plus end-to-end `frontend -> semantics -> lowering -> verify_program`
+  integration tests for `"use strict"; console.log(20 + 22);` and nested/special
+  IEEE-754 expressions.
+- Recorded Week 2 research in
+  [Day 10 semantics and IR research](research/week-02/day10-semantics-and-ir.md).
+
 ## Deferred work
 
 - Maintainer confirmation of the empirically verified ABI and GNU linker
@@ -153,4 +172,4 @@
 
 ## Next authorized tasks
 
-Day 9 is complete. Wait for explicit maintainer authorization to begin Day 10.
+Day 10 is complete. Wait for explicit maintainer authorization to begin Day 11.
