@@ -12,7 +12,13 @@ njc-codegen = { path = "../codegen" }
 
 [dev-dependencies]
 inkwell.workspace = true
+njc-diagnostics = { path = "../diagnostics" }
+njc-frontend = { path = "../frontend" }
+njc-ir = { path = "../ir" }
+njc-lowering = { path = "../lowering" }
 njc-runtime-abi = { path = "../runtime-abi" }
+njc-semantics = { path = "../semantics" }
+oxc_allocator.workspace = true
 
 [lints]
 workspace = true
