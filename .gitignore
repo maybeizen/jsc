@@ -1,5 +1,7 @@
 # Build output
 /target
+/js-comp-test/out/*
+!/js-comp-test/out/.gitkeep
 
 # Coverage artifacts
 /coverage
