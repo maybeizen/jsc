@@ -4,6 +4,12 @@
 //!
 //! Provides the startup ABI check and panic boundary for native callers.
 
+pub mod console;
+pub mod number;
+
+pub use console::{njc_rt_console_log, write_console_log};
+pub use number::{format_ecmascript_number, njc_rt_number_exp};
+
 use std::any::Any;
 use std::io::{Write, stderr};
 use std::panic::{UnwindSafe, catch_unwind};

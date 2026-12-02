@@ -22,6 +22,8 @@ fn abi_names_tags_and_status_codes_match_the_contract() {
         format!("njc_rt_abi_v{RUNTIME_ABI_VERSION}")
     );
     assert_eq!(RUNTIME_INIT_SYMBOL, "njc_rt_init");
+    assert_eq!(RUNTIME_CONSOLE_LOG_SYMBOL, "njc_rt_console_log");
+    assert_eq!(RUNTIME_NUMBER_EXP_SYMBOL, "njc_rt_number_exp");
     assert_eq!(
         [
             TAG_UNDEFINED,

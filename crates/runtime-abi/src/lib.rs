@@ -13,8 +13,20 @@ pub const RUNTIME_ABI_MARKER_SYMBOL: &str = "njc_rt_abi_v1";
 /// C ABI symbol for the startup version check.
 pub const RUNTIME_INIT_SYMBOL: &str = "njc_rt_init";
 
+/// C ABI symbol for host `console.log` output.
+pub const RUNTIME_CONSOLE_LOG_SYMBOL: &str = "njc_rt_console_log";
+
+/// C ABI symbol for spec-compliant ECMAScript `Number::exponentiate` (`**`).
+pub const RUNTIME_NUMBER_EXP_SYMBOL: &str = "njc_rt_number_exp";
+
 /// Signature of the startup version check, which does not use runtime state.
 pub type RuntimeInitFn = extern "C" fn(u32) -> CompletionStatus;
+
+/// Signature of host `console.log` taking a pointer to `count` tagged values.
+pub type RuntimeConsoleLogFn = unsafe extern "C" fn(*const JsValue, usize) -> CompletionStatus;
+
+/// Signature of pure, non-panicking ECMAScript `Number::exponentiate`.
+pub type RuntimeNumberExpFn = extern "C" fn(f64, f64) -> f64;
 
 /// Scalar result status returned across the generated-code boundary.
 pub type CompletionStatus = u32;
