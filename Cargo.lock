@@ -395,7 +395,10 @@ version = "0.0.0"
 name = "njc-frontend"
 version = "0.0.0"
 dependencies = [
+ "njc-diagnostics",
  "oxc_allocator",
+ "oxc_ast",
+ "oxc_diagnostics",
  "oxc_parser",
  "oxc_span",
 ]

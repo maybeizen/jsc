@@ -13,11 +13,14 @@ passing tests.
 | Not started | No implementation and no diagnostics yet |
 
 The normative reference is [ECMA-262, 17th edition (ECMAScript 2026)](https://262.ecma-international.org/17.0/index.html).
-The planned compiler entry point requires a Use Strict Directive in the
-script's directive prologue, as specified in
-[ADR 0002](adr/0002-strict-script-scope-and-conformance.md). Week 1 verifies
-this policy through Oxc compatibility tests. The current CLI exposes help
-and version.
+The compiler entry point requires a Use Strict Directive in the script's
+directive prologue, as specified in
+[ADR 0002](adr/0002-strict-script-scope-and-conformance.md). Week 2 Day 9
+implemented the production `njc-frontend` and `njc-diagnostics` crates for
+strict-script parsing, early-error validation, and Week 2 syntax subset
+classification (see [Day 9 frontend research](research/week-02/day9-frontend-and-oxc.md)).
+End-to-end semantic analysis, IR lowering, and native execution for JavaScript
+features remain `Not started` below until their respective milestones land.
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|

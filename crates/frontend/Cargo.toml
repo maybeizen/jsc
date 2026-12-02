@@ -8,11 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-
-[dev-dependencies]
+njc-diagnostics = { path = "../diagnostics" }
 oxc_allocator.workspace = true
+oxc_ast.workspace = true
+oxc_diagnostics.workspace = true
 oxc_parser.workspace = true
 oxc_span.workspace = true
+
+[dev-dependencies]
 
 [lints]
 workspace = true

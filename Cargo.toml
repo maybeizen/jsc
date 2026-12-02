@@ -12,6 +12,8 @@ publish = false
 [workspace.dependencies]
 # Parser (Oxc). Pinned exactly: Oxc makes frequent breaking API changes.
 oxc_allocator = "=0.160.0"
+oxc_ast = "=0.160.0"
+oxc_diagnostics = "=0.160.0"
 oxc_parser = "=0.160.0"
 oxc_span = "=0.160.0"
 

@@ -3,7 +3,7 @@
 ## Current state
 
 - **Date:** 2026-12-01
-- **Week:** 2 (Day 8 runtime ABI and native static linking complete).
+- **Week:** 2 (Day 9 production JavaScript frontend complete).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
   checkout and both exact-SHA GitHub Actions workflows.
@@ -127,6 +127,21 @@
   132/132 functions, 1046/1046 regions, and 116/116 nightly branches.
   [Day 8 verification](research/week-02/day8-runtime-abi-and-linking.md)
 
+## Day 9 production JavaScript frontend
+
+- Implemented `njc-diagnostics` (`SourceId`, `Span`, `LineColumn`, `SourceFile`,
+  `SourceMap`, `Diagnostic`, `DiagnosticCategory`, `DiagnosticCode`,
+  `sort_diagnostics`, and panic-free deterministic diagnostic rendering).
+- Implemented `njc-frontend` wrapping pinned Oxc `0.160.0` (`SourceType::script()`),
+  `ADR 0002` `"use strict";` directive prologue enforcement, strict-mode
+  early-error checks (`with`, `delete` on identifier, legacy octal/non-octal
+  numeric and string literals, `eval`/`arguments` binding/assignment, strict
+  reserved words, duplicate formal parameters), and Week 2 syntax subset
+  classification (`"use strict"; console.log(20 + 22);`).
+- Added differential parsing tests against pinned Node.js `v26.13.1`
+  (`vm.Script`) and recorded Week 2 research in
+  [Day 9 frontend research](research/week-02/day9-frontend-and-oxc.md).
+
 ## Deferred work
 
 - Maintainer confirmation of the empirically verified ABI and GNU linker
@@ -138,4 +153,4 @@
 
 ## Next authorized tasks
 
-Day 8 is complete. Wait for explicit maintainer authorization to begin Day 9.
+Day 9 is complete. Wait for explicit maintainer authorization to begin Day 10.
