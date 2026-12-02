@@ -29,8 +29,13 @@ demonstrating standalone native PIE ELF64 execution of the Week 2 numeric
 arithmetic + `console.log(...)` subset matching pinned Node.js `v26.13.1` in
 both Debug and Release (see
 [Day 11 LLVM lowering and runtime research](research/week-02/day11-llvm-lowering-and-runtime.md)).
-Full CLI orchestration remains assigned to Day 12, and broader JavaScript
-features remain `Not started` below until their respective milestones land.
+Week 2 Day 12 integrated the production compiler driver (`njc-cli`), `njc.toml`
+configuration loading, and public CLI commands (`njc build`, `njc check`,
+`--emit`, `--release`) over the Day 9–11 frontend, semantic analysis, IR,
+LLVM lowering, and runtime pipeline (see
+[Day 12 driver and CLI research](research/week-02/day12-compiler-driver-and-cli.md)).
+Broader ECMAScript features remain `Not started` below until their respective
+milestones land.
 
 | Area | Feature | GOAL.md | Status | Tests |
 |---|---|---|---|---|

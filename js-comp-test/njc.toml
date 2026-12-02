@@ -1,9 +1,5 @@
-# Proposed NativeJS (`njc`) playground configuration (illustrative schema).
-#
-# NOTE: `njc` does not yet parse `njc.toml` configuration files or expose
-# `build`/`run`/`check` subcommands. Configuration loading and CLI compilation
-# orchestration are scheduled for Day 12. Paths below are intended to be
-# resolved relative to this configuration file's directory once implemented.
+# NativeJS (`njc`) playground configuration.
+# Paths below are resolved relative to this configuration file's directory.
 
 [project]
 name = "js-comp-test"

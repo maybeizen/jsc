@@ -37,7 +37,29 @@ Key technology choices:
 
 ## Current Status
 
-NativeJS is in **early active development** (see [docs/progress.md](docs/progress.md) for detailed logs). The workspace scaffold, architecture decision records (ADRs), LLVM 23.1 ELF64 object/linking pipeline, initial runtime ABI/static linking, native test harness, and 100% coverage gate are in place. The JavaScript frontend, custom IR, lowering, and full runtime are being built out next.
+NativeJS is in **early active development** (see [docs/progress.md](docs/progress.md) for detailed logs). The production compilation pipeline (`njc-frontend`, `njc-semantics`, `njc-ir`, `njc-lowering`, `njc-codegen`, `njc-runtime`, `njc-diagnostics`, and `njc-cli`) compiles the supported Week 2 strict-mode JavaScript subset (numeric arithmetic and `console.log(...)`) into standalone Linux x86-64 PIE ELF executables. Broader ECMAScript features (bindings, control flow, strings, arrays, objects, GC, closures, promises, async/await) are scheduled for upcoming milestones.
+
+## Quick Start (Supported Week 2 Subset)
+
+```sh
+cargo build --workspace --locked
+cd js-comp-test
+../target/debug/njc build
+./out/main
+# Output: 42
+```
+
+Explicit CLI invocation and intermediate inspection:
+
+```sh
+../target/debug/njc build main.js -o out/main
+../target/debug/njc build main.js --release -o out/main
+../target/debug/njc check main.js
+../target/debug/njc build main.js --emit ir
+../target/debug/njc build main.js --emit llvm-ir
+```
+
+Generated executables link the custom NativeJS Rust runtime statically and depend only on standard Linux/glibc system libraries (no embedded JS engine, Node.js, or LLVM runtime).
 
 ## Prerequisites
 

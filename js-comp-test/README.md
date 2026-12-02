@@ -8,78 +8,68 @@ NativeJS (`njc`) ahead-of-time JavaScript compiler.
 ```text
 js-comp-test/
 ├── main.js       # Editable strict-mode JS fixture (Week 2 subset)
-├── njc.toml      # Proposed/illustrative project config (not yet parsed by njc)
+├── njc.toml      # Project configuration parsed by `njc`
 ├── README.md     # Playground documentation
 └── out/          # Build output directory (ignored by Git except .gitkeep)
     └── .gitkeep
 ```
 
-## Building `njc`
+## Building `njc` and `libnjc_runtime.a`
 
 From the repository root:
 
 ```bash
-# Debug build
-cargo build -p njc-cli --locked
+# Debug build (produces target/debug/njc and target/debug/libnjc_runtime.a)
+cargo build --workspace --locked
 
-# Release build
-cargo build -p njc-cli --release --locked
+# Release build (produces target/release/njc and target/release/libnjc_runtime.a)
+cargo build --workspace --release --locked
 ```
 
-This produces `target/debug/njc` (or `target/release/njc`).
+`njc` automatically discovers `libnjc_runtime.a` sitting beside the `njc`
+binary (or via `NJC_RUNTIME_ARCHIVE` / `--runtime-archive`).
 
-## Verified CLI Commands (Current Status)
+## Compiling and Running the Playground (Verified)
 
-As of Week 2 Day 11, `njc` exposes its scaffolded `clap` interface only:
-
-```bash
-./target/debug/njc --help       # Exit 0; prints usage and flags
-./target/debug/njc -h           # Exit 0; prints short usage
-./target/debug/njc --version    # Exit 0; prints "njc 0.0.0"
-./target/debug/njc -V           # Exit 0; prints "njc 0.0.0"
-./target/debug/njc              # Exit 0; empty output
-```
-
-Unknown flags, positional input files (e.g., `njc main.js`), and unimplemented
-subcommands (`njc build`, `njc run`, `njc check`) exit with status `2` and print
-an argument error to stderr.
-
-## Exercising Native Compilation Today (Day 11 Pipeline)
-
-End-to-end compilation of `"use strict"; console.log(20 + 22);` to a standalone
-Linux x86-64 PIE ELF executable (matching Node.js `v26.13.1` with output `42`)
-is implemented across `njc-frontend`, `njc-semantics`, `njc-lowering`,
-`njc-codegen`, and `njc-runtime`, and can be verified today via:
+### Using `njc.toml`
 
 ```bash
-cargo test -p njc-test-harness --test native_js_execution --locked
-cargo test -p njc-test-harness --test native_js_execution --release --locked
-```
-
-## Planned Workflow (Awaiting Day 12 CLI & Config Integration)
-
-The following commands and `njc.toml` configuration loading are **not yet
-implemented** and await Day 12 production CLI orchestration:
-
-```bash
-# Planned: build using njc.toml in the current directory
 cd js-comp-test
-njc build
+../target/debug/njc build
 ./out/main
-# Expected output: 42
-
-# Planned: explicit CLI input and output paths
-njc build main.js -o out/main
-./out/main
+# Output: 42
 ```
 
-### Proposed `njc.toml` Options (Not Yet Operational)
+### Explicit CLI Arguments and Release Optimizations
 
-- `project.name`: Playground project name (`"js-comp-test"`).
-- `project.entry`: JavaScript entry file path, resolved relative to `njc.toml` (`"main.js"`).
-- `build.output-dir`: Output directory for generated artifacts, resolved relative to `njc.toml` (`"out"`).
-- `build.output-name`: Output executable filename (`"main"`).
-- `build.optimization`: Optimization level (`"0"` for debug/unoptimized).
+```bash
+cd js-comp-test
+../target/release/njc build main.js --release -o out/main
+./out/main
+# Output: 42
+```
+
+### Inspecting Intermediate Output & Checking Without Linking
+
+```bash
+cd js-comp-test
+../target/debug/njc check
+../target/debug/njc build --emit ir
+../target/debug/njc build --emit llvm-ir --release
+../target/debug/njc build --emit obj -o out/main.o
+```
+
+## Configuration (`njc.toml`)
+
+Paths in `njc.toml` are resolved relative to the directory containing
+`njc.toml`. Explicit CLI flags (`<INPUT>`, `-o`, `--release`) override values in
+`njc.toml`.
+
+- `[project].name`: Optional project name (`"js-comp-test"`).
+- `[project].entry`: Required JavaScript entry file (`"main.js"`).
+- `[build].output-dir`: Output directory for generated artifacts (default `"out"`).
+- `[build].output-name`: Output executable filename (defaults to entry stem).
+- `[build].optimization`: `"0"` / `"debug"` (default) or `"2"` / `"release"`.
 
 All generated files placed in `js-comp-test/out/` are ignored by `.gitignore`
 while `js-comp-test/out/.gitkeep` remains tracked.

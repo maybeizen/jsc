@@ -3,7 +3,7 @@
 ## Current state
 
 - **Date:** 2026-12-01
-- **Week:** 2 (Day 11 LLVM lowering and native runtime operations complete).
+- **Week:** 2 (Day 12 production compiler pipeline and public CLI complete).
 - **Active milestone:** Weeks 1–2 — toolchain spike, workspace, parser, ABI prototype, CLI, CI.
 - **Week 1 gate:** Accepted and ready for Week 2. Day 7 passed the clean
   checkout and both exact-SHA GitHub Actions workflows.
@@ -181,6 +181,26 @@
 - Recorded Week 2 research in
   [Day 11 LLVM lowering and runtime research](research/week-02/day11-llvm-lowering-and-runtime.md).
 
+## Day 12 production compiler pipeline and public CLI
+
+- Implemented zero-dependency `njc.toml` configuration parsing, discovery, and
+  path resolution in `crates/cli/src/config.rs` (`[project]` + `[build]`).
+- Implemented the production compiler orchestration driver in
+  `crates/cli/src/driver.rs` connecting `SourceFile` -> `njc-frontend` ->
+  `njc-semantics` -> `njc-lowering` -> `njc-ir::verify_program` ->
+  `njc-codegen::lower_ir_to_module` -> `compile_module_to_object` ->
+  runtime archive discovery -> `link_runtime_executable` -> failure-safe
+  staging publication.
+- Exposed `njc build` (`[INPUT]`, `-o`, `--release`, `--emit exe|ir|llvm-ir|obj`,
+  `--config`, `--runtime-archive`, `--profiler-archive`) and `njc check` in
+  `crates/cli/src/cli.rs` and `crates/cli/src/main.rs`.
+- Verified live compilation and native execution of `js-comp-test/main.js`
+  through both `njc build` (config-driven) and `njc build main.js --release -o out/main-rel`
+  producing standalone PIE ELF64 executables outputting `42` with exit `0`.
+- Recorded Week 2 research in
+  [Day 12 driver and CLI research](research/week-02/day12-compiler-driver-and-cli.md)
+  and updated `README.md` and `js-comp-test/README.md`.
+
 ## Deferred work
 
 - Maintainer confirmation of the empirically verified ABI and GNU linker
@@ -192,4 +212,4 @@
 
 ## Next authorized tasks
 
-Day 11 is complete. Wait for explicit maintainer authorization to begin Day 12.
+Day 12 is complete. Wait for explicit maintainer authorization to begin Day 13.
